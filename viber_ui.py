@@ -952,6 +952,18 @@ def _panel_search_type(name: str) -> dict:
     raise UIError(f"Couldn't type '{name}' into the Add participants search; nothing was saved.")
 
 
+def _is_phone_number(name: str) -> bool:
+    """A picker member written as a phone number ("+639275555803", "0927 555 5803")."""
+    return bool(re.fullmatch(r"\+?[\d\s()-]{7,}", name.strip()))
+
+
+def _line_above(rows: list[dict], line: dict):
+    """The OCR line just above `line` in the same picker row (its name line), or None."""
+    above = [o for o in rows if o["y"] < line["y"] and line["y"] - o["y"] < line["h"] * 3
+             and abs(o["x"] - line["x"]) < 30 and len(o["text"]) > 1]
+    return max(above, key=lambda o: o["y"]) if above else None
+
+
 def _tick_participant(name: str) -> None:
     """Search the Add participants picker for `name` and tick its row."""
     b = _backend()
@@ -962,13 +974,22 @@ def _tick_participant(name: str) -> None:
     while True:  # results can render a moment late
         rows = _panel_rows(_ocr_px(region), search)
         hit = picker_name_row(rows, name)
+        if hit is None and _is_phone_number(name):
+            hit = find_number_row(rows, name)[0]  # OCR slips in the digits (O/0, I/1)
         if hit or time.time() >= deadline:
             break
         time.sleep(0.25)
     if hit is None:
         raise UIError(f"Couldn't find '{name}' in the Add participants list; nothing was saved.")
     before = _invite_count([], rows)
-    for point in (select_circle_point([], hit, False, search=search), _ocr_center(hit)):
+    # A member given as a number (e.g. "+639275555803") matches the row's NUMBER line, which sits
+    # under the name line: the select circle is above it, and the number text itself doesn't tick
+    # (2026-11-28: Sir Mark's number never ticked, so every client GC failed at him).
+    is_number = _is_phone_number(name)
+    name_line = _line_above(rows, hit) if is_number else None
+    points = (select_circle_point([], hit, is_number, search=search),
+              _ocr_center(name_line or hit))
+    for point in points:
         b.click_at(*point)
         after = before
         deadline = time.time() + 3.0

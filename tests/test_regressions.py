@@ -3634,3 +3634,50 @@ def test_open_listings_gc_trusts_the_header_when_matched_is_a_sidebar_row(monkey
     monkeypatch.setattr(viber_send, "current_chat", lambda: {"title": "APR LISTINGS ARCHIVE"})
     with pytest.raises(viber_drive.DriveError):
         viber_drive._open_listings_gc()
+
+
+# --- 2026-11-28: every client GC failed at "Ticking '+639275555803' didn't register (4 → 4)".
+# Sir Mark is a member by number: the search matches his row's NUMBER line, under the name line.
+# The tick aimed 6px BELOW that line (the name-line offset), missing the circle, and the fallback
+# clicked the number text, which doesn't tick. Hannah's GC had to be made by hand.
+
+class NumberPickerBackend(PickerBackend):
+    """Rows show a name line and the number line under it; only the select circle ticks."""
+    CONTACTS = [("Sir Mark/Sean", "+639275555803")]
+    NAME_Y, NUMBER_Y, LINE_H, CIRCLE_X = 152, 170, 16, 1075
+
+    def rows(self):
+        q = self.search_text.replace(" ", "")
+        return [c for c in self.CONTACTS if q and (q in c[1] or c[0].lower().startswith(q.lower()))]
+
+    def observe(self, region=None):
+        self.regions.append(region)
+        out = [_obs(f"{self.counter}/250", 1000 / 1100, 120 / 967, 0.05, 0.02)]
+        for name, number in self.rows():
+            out.append(_obs(name, 790 / 1100, self.NAME_Y / 967, 0.12, self.LINE_H / 967))
+            out.append(_obs(number, 790 / 1100, self.NUMBER_Y / 967, 0.12, self.LINE_H / 967))
+        return out
+
+    def click_at(self, x, y, button="left", double=False):
+        self.clicks.append((x, y))
+        if self.SEARCH[0] <= x <= self.SEARCH[2] and self.SEARCH[1] <= y <= self.SEARCH[3]:
+            self.focus = "search"
+        circle_y = (self.NAME_Y + self.LINE_H + self.NUMBER_Y) / 2   # between the two lines
+        if self.rows() and abs(x - self.CIRCLE_X) <= 9 and abs(y - circle_y) <= 9:
+            self.counter += 1
+
+
+def test_tick_participant_given_as_a_number_clicks_the_circle_above_the_number_line(monkeypatch):
+    import viber_ui
+    fake = NumberPickerBackend()
+    _use(monkeypatch, fake)
+    viber_ui._tick_participant("+639275555803")
+    assert fake.counter == 1
+    x, y = fake.clicks[-1]
+    assert x == 1075 and y < fake.NUMBER_Y                         # the circle, not under the number
+
+
+def test_is_phone_number():
+    from viber_ui import _is_phone_number
+    assert _is_phone_number("+639275555803") and _is_phone_number("0927 555 5803")
+    assert not _is_phone_number("Max Alpha") and not _is_phone_number("Alpha Premier Group")
