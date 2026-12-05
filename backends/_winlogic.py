@@ -133,3 +133,30 @@ def promo_close_point(elements: list[dict]) -> tuple[float, float] | None:
                 r = close["rect"]
                 return (r[0] + r[2]) / 2, (r[1] + r[3]) / 2
     return None
+
+
+# Size Viber gets when it has to be moved onto the main screen (its usual desktop layout).
+HOME_SIZE = (1100, 967)
+
+
+def placement_on_primary(win_rect, primary_work, min_share: float = 0.5):
+    """Where to put Viber's window so it's on the main screen, or None if it already is.
+
+    win_rect / primary_work are (left, top, right, bottom) screen rects; primary_work is the
+    main monitor's work area (taskbar excluded). A window with less than `min_share` of its area
+    on the main screen (on a second monitor, a disconnected or switched-off one, or off screen
+    after a display change) is moved there, centred, at HOME_SIZE capped to the work area.
+    Viber drawn on a monitor that's off captured black (2026-12-05), so every tool failed.
+    """
+    l, t, r, b = win_rect
+    pl, pt, pr, pb = primary_work
+    area = max(0, r - l) * max(0, b - t)
+    ix = max(0, min(r, pr) - max(l, pl))
+    iy = max(0, min(b, pb) - max(t, pt))
+    if area and ix * iy >= min_share * area:
+        return None
+    w = min(HOME_SIZE[0], pr - pl)
+    h = min(HOME_SIZE[1], pb - pt)
+    x = pl + (pr - pl - w) // 2
+    y = pt + (pb - pt - h) // 2
+    return x, y, w, h

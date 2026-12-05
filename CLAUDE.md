@@ -208,6 +208,11 @@ Status:
   `ControlFromPoint`: with Viber covered that's the user's window).
 - **Search-result UIA delegates are whole sections**, not rows — click the OCR'd row position.
 - Capture with `PrintWindow(..., PW_RENDERFULLCONTENT)`; it works while Viber is covered.
+- **Viber must sit on the main screen.** On a monitor that's switched off or unplugged Qt
+  draws nothing and PrintWindow captures black (2026-12-05: every tool failed, restart didn't
+  help). `focus()` → `_keep_on_primary` moves a window that's mostly off the main monitor's
+  work area back onto it (`_winlogic.placement_on_primary`, centred at `HOME_SIZE`), with
+  SWP_NOACTIVATE so the user's foreground app keeps focus.
 - **Speed (profiled 2026-10-21 on the live app).** OCR takes the raw BGRA pixels straight into a
   `SoftwareBitmap` (the PNG round trip cost more than recognition; words are identical).
   `observe(region=(l, t, r, b))` crops before OCR — the sidebar is ~5x cheaper, the header band
