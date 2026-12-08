@@ -87,7 +87,11 @@ def test_a_row_whose_time_is_hidden_is_its_own_row():
     assert owner["preview"] == "Me: wala pa pong sagot si owner, update po namin kayo ulit sa T..."
     assert unknown["preview"] == "Good day po, Alpha Premier Realty po ito. available pa po ba..."
     assert unknown["time"] is None and unknown["y"] == pytest.approx(0.923)
-    assert unknown["last_from"] is None   # its tick sits by the hidden time: can't tell
+    # Its tick sits by the hidden time, but the preview introduces the company: it's ours.
+    assert unknown["last_from"] == "me"
+    hidden = [dict(o, text="Sige po, salamat") if o["text"].startswith("Good day po, Alpha") else o
+              for o in HIDDEN_STAMP if not o["text"].startswith("Realty po ito")]
+    assert chat_rows(hidden, 0.2762)[3]["last_from"] is None   # nothing says whose: can't tell
     assert owner["last_from"] == "me" and rows[0]["last_from"] == "them"
 
 
@@ -179,3 +183,43 @@ def test_read_chat_list_switches_to_the_unread_filter_and_back(monkeypatch):
     assert fake.clicks[0][0] > fake.clicks[1][0] and all(c[1] < 0.2 * 1087 for c in fake.clicks)
     plain = viber_ocr.read_chat_list()
     assert plain["filter"] == "all" and len(fake.clicks) == 2 and plain["chats"] == out["chats"]
+
+
+# Sidebar OCR shaped on the live read of 2026-12-08 (names made up): the sent tick of one row
+# wasn't read, a three-letter name was dropped, and the avatar's "O" sat in the previews.
+SIDEBAR_DEC = [
+    _obs("Unknown", 0.073, 0.200), _obs("w", 0.205, 0.201, 0.015), _obs("10/21/2026", 0.215, 0.202),
+    _obs("Good afternoon PO, Ms. Rosalie.", 0.073, 0.220), _obs("O", 0.030, 0.228, 0.012),
+    _obs("This is Deign from Alpha Premie...", 0.073, 0.237),
+    _obs("Lita", 0.073, 0.285), _obs("10/21/2026", 0.215, 0.287),
+    _obs("Noted PO, Ms. Lita. Thank you", 0.073, 0.305), _obs("very much for the update.", 0.073, 0.322),
+    _obs("kim", 0.073, 0.370), _obs("w", 0.205, 0.371, 0.015), _obs("10/21/2026", 0.215, 0.372),
+    _obs("Hello PO! I'm the admin of Alpha", 0.073, 0.390), _obs("O", 0.030, 0.398, 0.012),
+    _obs("Premier Realty. I'll be creating a ...", 0.073, 0.407),
+    _obs("Carmen Dizon", 0.073, 0.455), _obs("10/21/2026", 0.215, 0.457),
+    _obs("Taken na po yung office unit.", 0.073, 0.475),
+    _obs("LITA-CS-(50SQM, QC)", 0.073, 0.540), _obs("10/21/2026", 0.215, 0.542),
+    _obs("Lita Cruz: ok po salamat", 0.073, 0.560),
+]
+
+
+def test_a_row_whose_tick_ocr_dropped_is_still_ours_when_the_preview_names_the_contact():
+    by = {r["name"]: r for r in chat_rows(SIDEBAR_DEC, SIDEBAR_RIGHT)}
+    assert by["Lita"]["last_from"] == "me"                  # "Noted po, Ms. Lita." with no tick read
+    assert by["Carmen Dizon"]["last_from"] == "them"        # nothing in the text says it's ours
+    # A group preview "Lita Cruz: …" names its sender, it doesn't address her.
+    assert by["LITA-CS-(50SQM, QC)"]["last_from"] == "them"
+
+
+def test_a_preview_that_introduces_the_company_is_ours_even_for_an_unknown_contact():
+    rows = chat_rows([o for o in SIDEBAR_DEC if o["text"] != "w"], SIDEBAR_RIGHT)   # no tick read at all
+    by = {r["name"]: r for r in rows}
+    assert by["Unknown"]["last_from"] == "me" and by["kim"]["last_from"] == "me"
+
+
+def test_a_three_letter_name_is_a_name_and_the_avatar_is_not_in_the_preview():
+    rows = chat_rows(SIDEBAR_DEC, SIDEBAR_RIGHT)
+    assert [r["name"] for r in rows] == ["Unknown", "Lita", "kim", "Carmen Dizon", "LITA-CS-(50SQM, QC)"]
+    by = {r["name"]: r for r in rows}
+    assert by["kim"]["preview"] == "Hello PO! I'm the admin of Alpha Premier Realty. I'll be creating a ..."
+    assert by["Unknown"]["preview"] == "Good afternoon PO, Ms. Rosalie. This is Deign from Alpha Premie..."
