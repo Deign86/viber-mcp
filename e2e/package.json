@@ -1,0 +1,19 @@
+{
+  "name": "viber-mcp-e2e",
+  "private": true,
+  "type": "module",
+  "description": "End-to-end tests for the Viber MCP server and its Notion CRM flow (tester-army e2e, no browser).",
+  "scripts": {
+    "test": "e2e run",
+    "test:contract": "e2e run tests/contract.e2e.ts",
+    "test:live": "e2e run tests/live-my-notes.e2e.ts",
+    "test:notion": "e2e run tests/crm-notion.e2e.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.20.0",
+    "@types/node": "^22.10.0",
+    "e2e": "0.26.1",
+    "typescript": "^5.7.0"
+  }
+}

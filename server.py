@@ -310,7 +310,8 @@ def crm_snapshot(chat: str = "", screens: int = 15) -> dict:
         if opened.get("low_confidence"):
             return {"opened": False, "low_confidence": True, "matched": opened.get("matched"),
                     "note": "Ambiguous chat name; nothing was read. Ask which chat is meant."}
-    out = viber_crm.snapshot(viber_send.current_chat(), viber_ui.backread(screens))
+    out = viber_crm.snapshot(viber_send.current_chat(), viber_ui.backread(screens),
+                             staff=viber_gc.staff_names())
     if opened is not None:
         out["matched"] = opened.get("matched")
     return out
