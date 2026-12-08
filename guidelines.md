@@ -503,6 +503,14 @@ carry on with the Viber work.
 - **Filling rows from Viber:** `crm_snapshot` (optionally with the chat name) gives the row's
   fields for one chat in a short result; `list_chats` gives who wrote last and when. Use
   `backread_chat` only when the exact wording matters.
+- **Who wrote it, in a GC:** Viber shows these tools no sender names — a message is this
+  account's or "someone else's", and in a GC that includes colleagues. `crm_snapshot` counts a
+  colleague's template, listing (with its photos) and "@client" greeting as ours (its
+  counts say how many); any other message from someone else may still be a colleague's
+  ("will check po"). Before writing Last From = Client or "client replied", check the
+  sidebar preview in `list_chats` (it names the last sender) or read the messages. The same
+  goes for its broker_question flag: someone asked "agent po kayo?" — read who asked whom
+  before marking a client "Broker - ignore".
 - **Only what was said.** No guesses in the CRM; a row that was filled without reading the chat
   says so in Notes ("Seeded, not backread").
 - **Privacy (Data Privacy Act):** names, numbers, business and requirements only. Never IDs,

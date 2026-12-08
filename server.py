@@ -148,7 +148,8 @@ def search_messages(query: str, pages: int = 2) -> dict:
 def list_chats(unread_only: bool = False) -> dict:
     """List the chats in the sidebar (OCR): raw lines plus `chats` rows with name, time, preview,
     unread badge count and last_from ("me"/"them" — who sent the last message, best-effort from
-    the "Me:" prefix / read tick; a client chat should never end on "them"). A row whose time is
+    the "Me:" prefix / read tick, or a preview that names the contact or introduces the company;
+    a client chat should never end on "them"). A row whose time is
     hidden (Viber's floating "back to top" button covers the bottom row's) has time and
     last_from null: open it to see who wrote last.
 
@@ -300,6 +301,10 @@ def crm_snapshot(chat: str = "", screens: int = 15) -> dict:
     ocular / LOI / "I'm a broker" came up, and the last few messages of each side (shortened).
     Much cheaper to read than backread_chat; use that when the wording matters. Sends nothing.
 
+    In a group Viber gives no sender names: a colleague's template, listing and "@client"
+    greeting are counted as ours, but any other message from someone else may still be a
+    colleague's. Confirm who wrote last (list_chats' preview) before recording a client reply.
+
     Args:
         chat: chat name to open first (search_and_open). Empty = the chat that is open now.
         screens: max screens to scroll up.
@@ -310,7 +315,8 @@ def crm_snapshot(chat: str = "", screens: int = 15) -> dict:
         if opened.get("low_confidence"):
             return {"opened": False, "low_confidence": True, "matched": opened.get("matched"),
                     "note": "Ambiguous chat name; nothing was read. Ask which chat is meant."}
-    out = viber_crm.snapshot(viber_send.current_chat(), viber_ui.backread(screens))
+    out = viber_crm.snapshot(viber_send.current_chat(), viber_ui.backread(screens),
+                             staff=viber_gc.staff_names())
     if opened is not None:
         out["matched"] = opened.get("matched")
     return out

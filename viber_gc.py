@@ -93,6 +93,17 @@ def _config() -> dict:
     return json.loads(CONFIG.read_text(encoding="utf-8"))
 
 
+def staff_names() -> list[str]:
+    """The colleagues' Viber names from gc_members.json (members + self), or [] when the file
+    isn't set up: who a GC message's @mention points at when it isn't the client."""
+    try:
+        cfg = _config()
+    except (GCError, OSError, ValueError):
+        return []
+    names = [*(cfg.get("members") or []), cfg.get("self") or ""]
+    return [n for n in names if isinstance(n, str) and n.strip()]
+
+
 def _template(n: int) -> str:
     msg = viber_ui._message(n)
     if msg["kind"] != "text" or not msg["text"]:

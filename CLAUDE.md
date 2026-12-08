@@ -51,6 +51,12 @@ test on use: on a dev Mac a test that reached the real backend typed into the li
 `tests/test_windows_backend.py` unit-tests the Windows backend (cached UIA walk, `wait_still`,
 `observe(region)`, value caching, `open_url`) with fake COM elements; it skips off Windows.
 
+**End-to-end tests** (`e2e/`, the tester-army `e2e` runner with an engine-free target; see
+`e2e/README.md`): TypeScript tests that start the real `server.py` and talk to it over MCP stdio.
+`contract.e2e.ts` needs only Windows/macOS (CI job `e2e-contract`); `live-my-notes.e2e.ts`
+(`VIBER_E2E_LIVE=1`) writes one note in My Notes on the real Viber; `crm-notion.e2e.ts`
+(`NOTION_TOKEN`) checks the Notion CRM databases and trashes its own test row. No model calls.
+
 Then **verify on the real app** with `client.py` (or `client.py call <tool> '<json>'`) and screenshots —
 the returned `verified` flag is best-effort and gives false negatives. Only test writes in My Notes.
 
@@ -81,7 +87,11 @@ port-ready for Windows/Linux — see "Porting" below):
   when the top stops moving twice; returns the whole chat oldest first, then jumps back down).
 - `viber_crm.py` — **pure** CRM digest (`snapshot(current_chat, backread)`): GC-name parts,
   template fields, listing titles we sent, who wrote last, ocular/LOI/broker mentions, the last
-  few messages per side shortened. Tool `crm_snapshot(chat="", screens)`. The CRM itself is in
+  few messages per side shortened. Tool `crm_snapshot(chat="", screens)`. The UI tree has no
+  sender names, so in a group "theirs" includes colleagues: `staff_wrote` moves to our side only
+  what the text proves (the template, a listing of ours with the photos after it, an @mention of
+  the client; staff names from gc_members.json via `viber_gc.staff_names`) and the note says the
+  rest can't be told. `repair_title` puts the digits back in an OCR'd GC size ("IOOOSQM"). The CRM itself is in
   Notion ("APG Realty CRM (Viber)": Clients / Owners / Activity Log); this server never writes
   there — the rules for the model driving both connectors are guidelines.md's CRM section.
 - `viber_app.py` — **platform-neutral** start/quit/restart of Viber itself (tools `start_viber`,
@@ -262,6 +272,18 @@ Status:
   poll for one instead of OCR-ing four times. GC coordination (`gc_exists`, `_find_message`,
   `_collect_templates_chat`, `client_name_from_chat`) polls too (`_scroll_up_a_screen` waits for
   the topmost message to change after a scroll).
+- **Windows OCR drops a token that mixes letters with a thousands comma** (2026-12-08): the
+  header "AEROS-WH-(1,250SQM, BATANGAS)" was read as "BATANGAS)" (some as nothing), at every
+  scale and inverted, so `search_and_open`, `current_chat` and every `expect_chat` guard failed
+  on such GCs. Without the commas the title reads. So `observe(region)` reads a header-sized
+  band (`_TWO_PASS_BAND`) twice: again from a copy with the commas and full stops painted out
+  (`_winlogic.without_low_marks`: small blobs on the baseline of the glyph to their left), and
+  `merge_passes` takes from that read only the lost front of a line or a line the first read
+  dropped — what the first read got whole is never replaced. Measured on a windows-latest
+  runner with drawn Viber windows (Segoe UI 16-24 px): such titles 0 of 15 → 15 of 15,
+  ordinary titles and subtitles unchanged. The band is also read at 2x on wide windows. The
+  repaired title has no commas ("AEROS-WH-(1 250SQM BATANGAS)"): `_title_is` folds punctuation
+  away, and `viber_crm.repair_title` puts them back for the CRM.
 - The "not in your contact list" banner appears on every unsaved-number chat — not an error.
 
 **Linux:** hardest target — Wayland heavily restricts screen capture and synthetic input; X11

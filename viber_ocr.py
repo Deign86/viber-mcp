@@ -132,19 +132,40 @@ _LIST_TOP_Y = 0.18   # below the search box, folder icons and the All/Unread fil
 _BADGE_RE = re.compile(r"^\d{1,3}$")
 
 
+# A preview in our own voice: staff introduce the company; the other side never does.
+_OUR_VOICE = re.compile(r"\balpha\s+prem|\bi'?m\s+the\s+admin\b|\badmin\s+po\s+ng\b", re.I)
+_NOT_A_NAME = {"unknown", "group", "the", "and", "mam", "sir"}
+
+
+def _addresses(preview: str, name: str) -> bool:
+    """Does `preview` speak to the row's own contact by name ("Noted po, Ms. Rita.")? Only we do
+    that in their chat. Whole words of 3+ letters; placeholder names don't count."""
+    words = {w for w in re.findall(r"[a-zà-ÿ]{3,}", name.lower())} - _NOT_A_NAME
+    said = set(re.findall(r"[a-zà-ÿ]{3,}", preview.lower()))
+    return bool(words & said)
+
+
 def _row(name: str, stamp: dict | None, line: list[dict], under: list[dict], y: float,
-         sidebar_right: float) -> dict:
-    """One chat row from its name line's OCR pieces and the lines under it (see chat_rows)."""
+         sidebar_right: float, text_x: float | None = None) -> dict:
+    """One chat row from its name line's OCR pieces and the lines under it (see chat_rows).
+    `text_x` is where the list's text column starts: short pieces left of it are what OCR made
+    of the avatar ("O", "V"), not part of the preview."""
     badge = next((o for o in under if o["x"] > sidebar_right * 0.75
                   and _BADGE_RE.match(o["text"].strip())), None)
     preview = " ".join(o["text"].strip() for o in under
-                       if o is not badge and o["x"] < sidebar_right * 0.85)
+                       if o is not badge and o["x"] < sidebar_right * 0.85
+                       and not (text_x is not None and o["x"] < text_x - 0.012
+                                and len(o["text"].strip()) <= 2))
+    # The sent/read tick is tiny and OCR sometimes drops it (live, 2026-12-08: "Rita ·
+    # Noted po, Ms. Rita. Thank you…" came back as theirs). What the text proves still holds:
+    # a preview that names the contact or introduces the company is ours.
+    ours_by_text = bool(_OUR_VOICE.search(preview)) or (":" not in preview[:30] and _addresses(preview, name))
     if preview.lower().startswith("me:"):
         last_from = "me"
     elif stamp is not None:
-        last_from = "me" if _ticked(stamp, line) else "them"
+        last_from = "me" if _ticked(stamp, line) or ours_by_text else "them"
     else:  # the tick sits by the hidden time: only a lone tick OCR'd on its own says it's ours
-        last_from = "me" if any(o["text"].strip().lower() in _TICK_WORDS for o in line) else None
+        last_from = "me" if ours_by_text or any(o["text"].strip().lower() in _TICK_WORDS for o in line) else None
     return {"name": name, "time": row_stamp(stamp["text"]) if stamp else None, "preview": preview,
             "unread": int(badge["text"]) if badge else 0, "last_from": last_from, "y": y}
 
@@ -185,16 +206,27 @@ def chat_rows(obs: list[dict], sidebar_right: float = _SIDEBAR_MAX_X) -> list[di
     stamps = [o for o in left if o["x"] > sidebar_right * 0.55 and row_stamp(o["text"])]
     gaps = [b["y"] - a["y"] for a, b in pairwise(stamps) if b["y"] - a["y"] > 0.024]
     pitch = min(gaps) if gaps else None
+    # Where the text column starts (names and previews share it; the avatar is left of it):
+    # the usual x of the long names. A short name ("kim", "Ana") is told from the tick and the
+    # avatar's junk by starting there.
+    long_names = sorted(min((o for o in left if abs(o["y"] - st["y"]) < 0.012 and o["x"] < st["x"]
+                             and len(o["text"].strip()) > 3), key=lambda o: o["x"], default=st)["x"]
+                        for st in stamps)
+    long_names = [x for x in long_names if x < sidebar_right * 0.55]
+    text_x = long_names[len(long_names) // 2] if long_names else None
     rows = []
     for i, stamp in enumerate(stamps):
         end = stamps[i + 1]["y"] - 0.012 if i + 1 < len(stamps) else 1.0
         line = [o for o in left if abs(o["y"] - stamp["y"]) < 0.012]
-        names = [o for o in line if o["x"] < stamp["x"] and len(o["text"].strip()) > 3]
+        names = [o for o in line if o["x"] < stamp["x"] and (
+            len(o["text"].strip()) > 3
+            or (text_x is not None and abs(o["x"] - text_x) <= 0.012 and len(o["text"].strip()) >= 2
+                and o["text"].strip().lower() not in _TICK_WORDS))]
         first = min(names, key=lambda o: o["x"]) if names else stamp
         below = [o for o in left if stamp["y"] + 0.012 <= o["y"] < end]
         own, *unstamped = _split_rows(below, first["y"], pitch)
         rows.append(_row(first["text"].strip() if names else "", stamp, line, own, first["y"],
-                         sidebar_right))
+                         sidebar_right, text_x))
         for part in unstamped:
             top = part[0]["y"]
             line = [o for o in part if o["y"] - top < 0.012]
@@ -202,7 +234,8 @@ def chat_rows(obs: list[dict], sidebar_right: float = _SIDEBAR_MAX_X) -> list[di
                        key=lambda o: o["x"], default=None)
             if name is not None:  # nothing at the name's place: the floating button, not a row
                 rows.append(_row(name["text"].strip(), None, line,
-                                 [o for o in part if o["y"] - top >= 0.012], name["y"], sidebar_right))
+                                 [o for o in part if o["y"] - top >= 0.012], name["y"], sidebar_right,
+                                 text_x))
     if ad is not None:
         # A row the ad cuts off may have its unread badge or preview hidden: leave it out
         # (scroll_chat_list brings it into view whole).

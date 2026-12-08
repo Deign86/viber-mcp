@@ -26,6 +26,29 @@ jobs:
           bash -n setup_macos.sh
           bash -n macos/uninstall.sh
 
+  e2e-contract:
+    # The real server over MCP stdio (e2e/tests/contract.e2e.ts): the CRM tools and rules every
+    # client gets. No Viber needed; the live and Notion tests in e2e/ are skipped here.
+    runs-on: windows-latest
+    env:
+      E2E_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install dependencies
+        run: uv sync
+      - name: Install the e2e runner
+        working-directory: e2e
+        run: npm ci
+      - name: Type-check and run the contract tests
+        working-directory: e2e
+        run: |
+          npx tsc --noEmit
+          npx e2e run tests/contract.e2e.ts
+
   extension:
     # Builds the Claude Desktop extension (download it from the run's Artifacts) and checks the
     # manifest with the official MCPB CLI. build.py needs only the standard library.

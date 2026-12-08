@@ -182,6 +182,79 @@ def test_observe_full_and_region_reads_give_window_coordinates(monkeypatch):
     assert pool.images[-1].size == (2000, 1600) and tiny == full
 
 
+class TwoReads:
+    """The OCR thread for a band that is read twice: canned words per read, in order."""
+    def __init__(self, *reads):
+        self.reads, self.images = list(reads), []
+
+    def submit(self, fn, img):
+        self.images.append(img)
+        words = self.reads[min(len(self.images), len(self.reads)) - 1]   # the last one repeats
+
+        class Done:
+            def result(self, timeout=None):
+                if isinstance(words, Exception):
+                    raise words
+                return [[word] for word in words]
+        return Done()
+
+
+def _window_with_a_comma_title(width=1000, height=800):
+    """A dark window whose header band holds block "letters" with a comma between them."""
+    from PIL import ImageDraw
+    img = Image.new("RGB", (width, height), "black")
+    d = ImageDraw.Draw(img)
+    for x in (400, 412, 430, 442):
+        d.rectangle((x, 60, x + 7, 72), fill="white")
+    d.rectangle((422, 70, 424, 75), fill="white")                 # the comma, on the baseline
+    return img
+
+
+def test_header_band_is_read_again_without_its_commas(monkeypatch):
+    # 2026-12-08: the header "AEROS-WH-(1,250SQM, BATANGAS)" was read as "BATANGAS)", so
+    # search_and_open, current_chat and every expect_chat guard failed on that GC.
+    b = bw.WindowsBackend()
+    monkeypatch.setattr(b, "grab", lambda: (_window_with_a_comma_title(), (0, 0, 1000, 800)))
+    title = ("AEROS-WH-(1250SQM BATANGAS)", 800, 120, 500, 26)     # px in the 2x band image
+    pool = TwoReads([("BATANGAS)", 1100, 120, 200, 26)], [title])
+    monkeypatch.setattr(bw, "_ocr_pool", pool)
+    obs = b.observe(region=(0, 0, 1, 0.16))
+    assert len(pool.images) == 2 and pool.images[0].size == pool.images[1].size == (2000, 256)
+    assert pool.images[0].tobytes() != pool.images[1].tobytes()   # the second has no comma
+    assert [o["text"] for o in obs] == ["AEROS-WH-(1250SQM BATANGAS)"]
+    assert obs[0]["x"] == pytest.approx(0.4)                      # window coordinates
+
+
+def test_a_full_window_read_is_one_read(monkeypatch):
+    b = bw.WindowsBackend()
+    monkeypatch.setattr(b, "grab", lambda: (_window_with_a_comma_title(), (0, 0, 1000, 800)))
+    pool = TwoReads([("BATANGAS)", 1100, 120, 200, 26)])
+    monkeypatch.setattr(bw, "_ocr_pool", pool)
+    assert [o["text"] for o in b.observe()] == ["BATANGAS)"]
+    assert len(pool.images) == 1
+    b.observe(region=(0, 0, 0.36, 1))                             # the sidebar column: one read too
+    assert len(pool.images) == 2
+
+
+def test_a_failed_second_read_leaves_the_first(monkeypatch):
+    b = bw.WindowsBackend()
+    monkeypatch.setattr(b, "grab", lambda: (_window_with_a_comma_title(), (0, 0, 1000, 800)))
+    pool = TwoReads([("BATANGAS)", 1100, 120, 200, 26)], RuntimeError("engine died"))
+    monkeypatch.setattr(bw, "_ocr_pool", pool)
+    assert [o["text"] for o in b.observe(region=(0, 0, 1, 0.16))] == ["BATANGAS)"]
+
+
+def test_a_band_without_commas_is_one_read_and_a_wide_window_band_is_read_at_2x(monkeypatch):
+    b = bw.WindowsBackend()
+    monkeypatch.setattr(b, "grab", lambda: (Image.new("RGB", (1600, 900), "black"), (0, 0, 1600, 900)))
+    pool = TwoReads([("My Notes", 1000, 120, 200, 26)], [("My Notes", 500, 60, 100, 13)])
+    monkeypatch.setattr(bw, "_ocr_pool", pool)
+    b.observe(region=(0, 0, 1, 0.16))
+    assert len(pool.images) == 1 and pool.images[0].size == (3200, 288)
+    b.observe()                                                   # the whole wide window: as it is
+    assert pool.images[-1].size == (1600, 900)
+
+
 def test_observe_reports_ocr_failures_as_ocr_errors(monkeypatch):
     b = bw.WindowsBackend()
     monkeypatch.setattr(b, "grab", lambda: (Image.new("RGB", (100, 100)), None))
