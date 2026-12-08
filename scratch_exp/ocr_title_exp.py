@@ -43,37 +43,61 @@ def window(title, sub, width=1101, size=18):
     return img
 
 
-def read(img, repair):
+def read(img, threshold):
+    """Title and subtitle as current_chat would pick them; threshold None = one read only,
+    a tuple = one extra read per threshold."""
     backend = object.__new__(win.WindowsBackend)
     backend.grab = lambda: (img, (0, 0, img.width, img.height))
-    old = win._TWO_PASS_BAND
-    win._TWO_PASS_BAND = old if repair else -1
+    orig = win.WindowsBackend._repaired
+
+    def repaired(obs, band, scale):
+        if threshold is None:
+            return obs
+        for t in threshold:
+            clean = wl.without_low_marks(band, t)
+            if clean is None:
+                continue
+            if scale != 1:
+                clean = clean.resize((clean.width * scale, clean.height * scale))
+            segs = [s for words in win._ocr_lines(clean) for s in wl.split_line(words)]
+            obs = wl.merge_passes(obs, wl.to_observations(segs, clean.width, clean.height))
+        return obs
+
+    win.WindowsBackend._repaired = staticmethod(repaired)
     try:
         obs = backend.observe(region=(0, 0, 1, 0.16))
     finally:
-        win._TWO_PASS_BAND = old
+        win.WindowsBackend._repaired = orig
+    left = 370 / img.width
     lines = [o["text"].strip() for o in sorted(obs, key=lambda o: o["y"])
-             if 0.28 <= o["x"] < 0.6 and o["y"] > 0.08 and len(o["text"].strip()) > 1]
+             if left <= o["x"] < 0.75 and o["y"] > 0.08 and len(o["text"].strip()) > 1]
     return (lines + ["", ""])[:2]
 
 
-totals = {}
-for label, width, size in (("1101 wide, 18px (x2 read)", 1101, 18), ("1101 wide, 17px", 1101, 17),
-                           ("1101 wide, 20px", 1101, 20), ("1600 wide, 18px (x1 read)", 1600, 18)):
-    print(f"\n### {label}")
-    for group, titles in (("hard", HARD), ("easy", EASY)):
-        for n, title in enumerate(titles):
-            sub = SUBS[n % len(SUBS)]
-            img = window(title, sub, width, size)
-            before, after = read(img, False), read(img, True)
-            ok_before = fold(before[0]) == fold(title)
-            ok_after = fold(after[0]) == fold(title)
-            sub_ok = fold(after[1]) == fold(sub)
-            key = (label, group)
-            t = totals.setdefault(key, [0, 0, 0, 0])
-            t[0] += ok_before; t[1] += ok_after; t[2] += sub_ok; t[3] += 1
-            flag = "OK " if ok_after else "BAD"
-            print(f"  {flag} {title!r:40} first={before[0]!r:36} final={after[0]!r:36} sub={after[1]!r}{'' if sub_ok else '  <-- sub differs'}")
-print("\n### totals: title exact before -> after, subtitle exact after, of n")
-for (label, group), (b, a, s, n) in totals.items():
-    print(f"  {label:28} {group}: {b} -> {a}   sub {s}   of {n}")
+MODES = {"one read": None, "T60": (60,), "T90": (90,), "T120": (120,), "T150": (150,),
+         "T60+T120": (60, 120), "T60+T150": (60, 150), "T90+T150": (90, 150)}
+table = {}
+for size in (15, 16, 17, 18, 19, 20, 22, 24):
+    for width in (1101, 1600):
+        if width == 1600 and size not in (18, 22):
+            continue
+        for mode, threshold in MODES.items():
+            hard = easy = subs = 0
+            bad = []
+            for group, titles in (("hard", HARD), ("easy", EASY)):
+                for n, title in enumerate(titles):
+                    sub = SUBS[n % len(SUBS)]
+                    got = read(window(title, sub, width, size), threshold)
+                    ok = fold(got[0]) == fold(title)
+                    subs += fold(got[1]) == fold(sub)
+                    if group == "hard":
+                        hard += ok
+                    else:
+                        easy += ok
+                    if not ok:
+                        bad.append(f"{title} -> {got[0]!r}")
+            table[(size, width, mode)] = (hard, easy, subs)
+            print(f"size {size} width {width} {mode:9}: hard {hard:2}/{len(HARD)} easy {easy:2}/{len(EASY)} subs {subs:2}/30")
+            if mode in ("T60+T150", "one read") and size in (17, 18):
+                for b in bad:
+                    print("      ", b)

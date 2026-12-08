@@ -279,13 +279,14 @@ def low_mark_boxes(boxes: list[tuple[int, int, int, int]]) -> list[tuple[int, in
     return marks
 
 
-def without_low_marks(img):
+def without_low_marks(img, threshold: int = 60):
     """A copy of PIL image `img` with every comma and full stop painted over in the background
-    colour, or None when there's none to paint."""
+    colour, or None when there's none to paint. `threshold` is how far from the background a
+    pixel must be to count as ink."""
     gray = img.convert("L")
     histogram = gray.histogram()
     background = max(range(256), key=histogram.__getitem__)
-    mask = gray.point(lambda v: 255 if abs(v - background) > 60 else 0)
+    mask = gray.point(lambda v: 255 if abs(v - background) > threshold else 0)
     width, height = mask.size
     data = mask.tobytes()
     rows = [data[y * width:(y + 1) * width] for y in range(height)]
