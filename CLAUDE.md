@@ -79,6 +79,11 @@ port-ready for Windows/Linux — see "Porting" below):
   `backread_chat` (`viber_ui.backread`: scrolls up 10 notches a screen from the newest, joins the
   UIA screens at their longest overlap (`_merge_older`, keeps repeated "ok"/photo rows), stops
   when the top stops moving twice; returns the whole chat oldest first, then jumps back down).
+- `viber_crm.py` — **pure** CRM digest (`snapshot(current_chat, backread)`): GC-name parts,
+  template fields, listing titles we sent, who wrote last, ocular/LOI/broker mentions, the last
+  few messages per side shortened. Tool `crm_snapshot(chat="", screens)`. The CRM itself is in
+  Notion ("APG Realty CRM (Viber)": Clients / Owners / Activity Log); this server never writes
+  there — the rules for the model driving both connectors are guidelines.md's CRM section.
 - `viber_app.py` — **platform-neutral** start/quit/restart of Viber itself (tools `start_viber`,
   `quit_viber`, `restart_viber`). server.py registers every tool that drives Viber with
   `@viber_tool` (= `@mcp.tool()` + `viber_app.ensure_running()` first); Drive-only tools stay

@@ -19,6 +19,7 @@ from pathlib import Path  # noqa: E402
 from mcp.server.fastmcp import FastMCP, Image  # noqa: E402
 
 import viber_app  # noqa: E402
+import viber_crm  # noqa: E402
 import viber_drive  # noqa: E402
 import viber_gc  # noqa: E402
 import viber_ocr  # noqa: E402
@@ -287,6 +288,32 @@ def backread_chat(screens: int = 40, until: str = "") -> dict:
         until: optional text; stop once a message containing it has been read.
     """
     return viber_ui.backread(screens, until)
+
+
+@viber_tool
+def crm_snapshot(chat: str = "", screens: int = 15) -> dict:
+    """A short CRM digest of one chat, for the Notion CRM (Clients / Owners / Activity Log).
+
+    Backreads the chat and returns only what a CRM row needs: the chat's name and kind
+    (client_gc / group / one_to_one), the GC name's parts, the client template's fields, the
+    titles of the listings we sent, who wrote last, whether they ever replied, whether an
+    ocular / LOI / "I'm a broker" came up, and the last few messages of each side (shortened).
+    Much cheaper to read than backread_chat; use that when the wording matters. Sends nothing.
+
+    Args:
+        chat: chat name to open first (search_and_open). Empty = the chat that is open now.
+        screens: max screens to scroll up.
+    """
+    opened = None
+    if chat.strip():
+        opened = viber_send.search_and_open(chat)
+        if opened.get("low_confidence"):
+            return {"opened": False, "low_confidence": True, "matched": opened.get("matched"),
+                    "note": "Ambiguous chat name; nothing was read. Ask which chat is meant."}
+    out = viber_crm.snapshot(viber_send.current_chat(), viber_ui.backread(screens))
+    if opened is not None:
+        out["matched"] = opened.get("matched")
+    return out
 
 
 @viber_tool
