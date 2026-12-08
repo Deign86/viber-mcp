@@ -443,6 +443,24 @@ invalid state before the fix.
 - **Tests:** `test_the_front_app_is_the_active_one_not_the_topmost_window`,
   `test_a_hand_off_needs_viber_active_not_just_its_window_on_top`.
 
+### I20. Windows: the display went to sleep and every capture was black (impact 3). Fixed.
+
+- With the display asleep or the monitor off, Qt draws nothing: PrintWindow returned an
+  all-black window, OCR read no text, and every tool failed with misleading errors ("no
+  matching chat", "No chat is open"). restart_viber restarted into the same black
+  (2026-12-06, 2026-12-08). Moving the window onto the main screen (2026-12-05) doesn't help
+  when that screen itself is off.
+- **Fix:** prevent and recover. At start the server holds a power request for the life of the
+  process (`keep_awake`, setting "Keep the display on"; macOS `caffeinate`). Every capture is
+  checked (`blank_capture`): black → `wake_display()` + redraw, re-captured for up to 6 s;
+  still black → OCRError naming the cause (display off/asleep, or the PC locked) and saying a
+  restart won't help.
+- **Tests:** `test_an_all_black_capture_is_blank_and_a_dark_viber_window_is_not`,
+  `test_server_start_asks_the_os_to_keep_the_display_on_unless_turned_off`,
+  `test_grab_wakes_the_display_and_recaptures_a_black_window`,
+  `test_grab_gives_up_with_a_clear_message_when_it_stays_black`,
+  `test_keep_awake_holds_a_display_and_system_power_request_once`.
+
 ### Checked, not bugs
 
 - macOS `_asked_ax` / `_asked_screen`: the flag is set before the prompt call, so a duplicate

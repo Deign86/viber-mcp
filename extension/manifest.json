@@ -31,7 +31,8 @@
         "VIBER_MCP_LISTINGS_GC": "${user_config.listings_gc}",
         "VIBER_MCP_KEEP_DOWNLOADS_DAYS": "${user_config.keep_downloads_days}",
         "VIBER_MCP_AUTO_UPDATE": "${user_config.auto_update}",
-        "VIBER_MCP_AUTO_START": "${user_config.auto_start_viber}"
+        "VIBER_MCP_AUTO_START": "${user_config.auto_start_viber}",
+        "VIBER_MCP_KEEP_DISPLAY_ON": "${user_config.keep_display_on}"
       }
     }
   },
@@ -104,6 +105,13 @@
       "type": "boolean",
       "title": "Start Viber automatically",
       "description": "Start Viber Desktop when a tool needs it and it isn't running (it crashed or was quit), and restart it when it has stopped responding. Off: tools say Viber isn't running, and you start it yourself (or ask Claude to start_viber).",
+      "default": true,
+      "required": false
+    },
+    "keep_display_on": {
+      "type": "boolean",
+      "title": "Keep the display on",
+      "description": "Keep this computer's display and the computer itself from going to sleep while the Viber tools are connected. With the display asleep or off, Viber draws nothing and every tool fails until someone wakes the computer. You can still lock it yourself.",
       "default": true,
       "required": false
     }
