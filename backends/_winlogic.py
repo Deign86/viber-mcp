@@ -191,7 +191,8 @@ def display_off_message(locked: bool) -> str:
 # Windows OCR throws away a whole token that mixes letters with a number holding a thousands
 # comma: the header "AEROS-WH-(1,250SQM, BATANGAS)" came back as just "BATANGAS)" (live,
 # 2026-12-08, and the same on a CI runner with a rendered title), at every scale and inverted.
-# Without the commas the same title reads. So small regions are read twice, the second time
+# Without the commas the same title reads (0 of 15 such titles before, 15 of 15 after, ordinary
+# titles and the line under them unchanged). So small regions are read twice, the second time
 # from a copy with the commas painted out, and `merge_passes` takes from that copy only what
 # the first read lost.
 _OCR_FOLD = str.maketrans({"I": "1", "l": "1", "|": "1", "O": "0", "o": "0"})
@@ -279,10 +280,11 @@ def low_mark_boxes(boxes: list[tuple[int, int, int, int]]) -> list[tuple[int, in
     return marks
 
 
-def without_low_marks(img, threshold: int = 60):
+def without_low_marks(img, threshold: int = 100):
     """A copy of PIL image `img` with every comma and full stop painted over in the background
     colour, or None when there's none to paint. `threshold` is how far from the background a
-    pixel must be to count as ink."""
+    pixel must be to count as ink: at 60 the soft edge of a "2" joins the comma after it and
+    "(2,500SQM" stayed unread; 90-120 read 15 of 15 such titles at 16-24 px on a CI runner."""
     gray = img.convert("L")
     histogram = gray.histogram()
     background = max(range(256), key=histogram.__getitem__)
