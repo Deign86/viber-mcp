@@ -155,6 +155,9 @@ _uia_pool = _new_uia_pool()
 
 
 _UIA_TIMEOUT = 30.0
+# A region at most this tall (of the window) is read twice: the chat header and the banner
+# under it, where a title Windows OCR dropped decides which chat a message goes to.
+_TWO_PASS_BAND = 0.3
 
 
 def _abandon_uia_thread() -> OCRError:
@@ -683,6 +686,7 @@ class WindowsBackend(Backend):
         box = wl.region_box(region, full_w, full_h)
         if box is not None:
             img = img.crop(box)  # OCR cost scales with the area: the sidebar is ~1/5 of a read
+        unscaled = img
         if scale != 1:
             img = img.resize((img.width * scale, img.height * scale))
         try:
@@ -695,9 +699,27 @@ class WindowsBackend(Backend):
             raise OCRError(f"Windows OCR failed: {exc!r}") from exc
         segs = [s for words in lines for s in wl.split_line(words)]
         obs = wl.to_observations(segs, img.width, img.height)
+        if box is not None and box[3] - box[1] <= full_h * _TWO_PASS_BAND:
+            obs = self._repaired(obs, unscaled, scale)
         if box is not None:
             obs = wl.offset_observations(obs, box, full_w, full_h)
         return obs
+
+    @staticmethod
+    def _repaired(obs: list[dict], band, scale: int) -> list[dict]:
+        """`obs` of a header-sized band, with the title tokens Windows OCR drops put back: a
+        second read of `band` (the unscaled crop) without its commas (see
+        _winlogic.without_low_marks). A failure of the second read leaves the first as it is."""
+        try:
+            clean = wl.without_low_marks(band)
+            if clean is None:
+                return obs
+            if scale != 1:
+                clean = clean.resize((clean.width * scale, clean.height * scale))
+            segs = [s for words in _ocr_lines(clean) for s in wl.split_line(words)]
+            return wl.merge_passes(obs, wl.to_observations(segs, clean.width, clean.height))
+        except Exception:  # noqa: BLE001 - the repair is optional, the first read stands
+            return obs
 
     # --- UIA element access (locate + read only; UIA writes make Qt activate the window) --
     def _locate(self, predicate, what: str) -> _Node:
