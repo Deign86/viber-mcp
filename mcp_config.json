@@ -12,7 +12,8 @@
       "env": {
         "PLUGIN_ROOT": "${PLUGIN_ROOT}",
         "VIBER_MCP_AUTO_UPDATE": "true",
-        "VIBER_MCP_AUTO_START": "true"
+        "VIBER_MCP_AUTO_START": "true",
+        "VIBER_MCP_KEEP_DISPLAY_ON": "true"
       }
     }
   }

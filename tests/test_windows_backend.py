@@ -758,3 +758,77 @@ def test_an_abandoned_worker_never_holds_up_the_servers_exit(monkeypatch):
         assert workers and all(t.daemon for t in workers)
     finally:
         bw._uia_pool.shutdown()
+
+
+# --- the display went to sleep: black captures (2026-12-06, 2026-12-08) --------------------
+
+def _black_then(monkeypatch, b, frames):
+    """grab()'s capture returns these images in turn; waking and redrawing are recorded."""
+    it = iter(frames)
+    monkeypatch.setattr(b, "_capture", lambda: (next(it), (0, 0, 100, 100)))
+    woke = []
+    monkeypatch.setattr(b, "wake_display", lambda: woke.append(1))
+    monkeypatch.setattr(b, "_hwnd", lambda: 1)
+    monkeypatch.setattr(bw.win32gui, "RedrawWindow", lambda *a: None)
+    monkeypatch.setattr(bw.time, "sleep", lambda s: None)
+    return woke
+
+
+def test_grab_wakes_the_display_and_recaptures_a_black_window(monkeypatch):
+    b = bw.WindowsBackend()
+    black, viber = Image.new("RGB", (100, 100)), Image.new("RGB", (100, 100), (40, 30, 90))
+    woke = _black_then(monkeypatch, b, [black, black, viber])
+    img, _ = b.grab()
+    assert img is viber and len(woke) == 2
+
+
+def test_grab_leaves_a_normal_frame_alone(monkeypatch):
+    b = bw.WindowsBackend()
+    viber = Image.new("RGB", (100, 100), (40, 30, 90))
+    woke = _black_then(monkeypatch, b, [viber])
+    assert b.grab()[0] is viber and woke == []
+
+
+def test_grab_gives_up_with_a_clear_message_when_it_stays_black(monkeypatch):
+    b = bw.WindowsBackend()
+    black = Image.new("RGB", (100, 100))
+    _black_then(monkeypatch, b, [black] * 100)
+    ticks = iter([0.0, 1.0, 3.0, 7.0])
+    monkeypatch.setattr(bw.time, "monotonic", lambda: next(ticks))
+    monkeypatch.setattr(b, "_session_locked", lambda: True)
+    with pytest.raises(OCRError, match="display is off or asleep or the PC is locked"):
+        b.grab()
+
+
+def test_keep_awake_holds_a_display_and_system_power_request_once(monkeypatch):
+    calls = []
+
+    class K32:
+        def SetThreadExecutionState(self, flags):
+            calls.append(flags)
+            return 0x80000000
+
+    class WinDll:
+        kernel32 = K32()
+    monkeypatch.setattr(bw.ctypes, "windll", WinDll())
+    monkeypatch.setattr(bw, "_AWAKE_REASSERT", 3600.0)
+    b = bw.WindowsBackend()
+    assert b.keep_awake() is True and b.keep_awake() is True
+    assert calls == [bw._ES_CONTINUOUS | bw._ES_SYSTEM_REQUIRED | bw._ES_DISPLAY_REQUIRED]
+
+
+def test_wake_display_resets_the_display_timer_and_moves_the_mouse_zero_pixels(monkeypatch):
+    calls, moves = [], []
+
+    class K32:
+        def SetThreadExecutionState(self, flags):
+            calls.append(flags)
+            return 1
+
+    class WinDll:
+        kernel32 = K32()
+    monkeypatch.setattr(bw.ctypes, "windll", WinDll())
+    monkeypatch.setattr(bw.win32api, "mouse_event", lambda *a: moves.append(a))
+    bw.WindowsBackend().wake_display()
+    assert calls == [bw._ES_DISPLAY_REQUIRED]
+    assert moves == [(win32con.MOUSEEVENTF_MOVE, 0, 0, 0, 0)]
