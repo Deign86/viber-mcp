@@ -223,3 +223,17 @@ def test_a_three_letter_name_is_a_name_and_the_avatar_is_not_in_the_preview():
     by = {r["name"]: r for r in rows}
     assert by["kim"]["preview"] == "Hello PO! I'm the admin of Alpha Premier Realty. I'll be creating a ..."
     assert by["Unknown"]["preview"] == "Good afternoon PO, Ms. Rosalie. This is Deign from Alpha Premie..."
+
+
+def test_a_preview_that_names_a_colleague_as_the_sender_is_staff_not_the_client():
+    # 2026-12-09: a GC row whose preview was "<colleague>: ito naman po photos" read as "them".
+    rows = [{"name": "DEMO-OS-(50-100SQ..", "preview": "Bea Santos: ito naman po photos", "last_from": "them"},
+            {"name": "TESTA-CS-(30SQ..", "preview": "Me: noted po", "last_from": "me"},
+            {"name": "Lorna Cruz", "preview": "Opo", "last_from": "them"},
+            {"name": "IDEA-WH-(400SQ..", "preview": "Lorna Cruz: sige po", "last_from": "them"},
+            {"name": "SAMPLE-WH-(1000..", "preview": "Jon Reyes Alph: ok po", "last_from": None},
+            {"name": "Unknown", "preview": "Rate: 50k po ba", "last_from": "them"}]
+    marked = viber_ocr.mark_staff(rows, ["Bea Santos", "Jon Reyes Alpha"])
+    assert [r["last_from"] for r in marked] == ["staff", "me", "them", "them", "staff", "them"]
+    assert rows[0]["last_from"] == "them"                         # the input isn't changed
+    assert viber_ocr.mark_staff(rows, []) == rows                 # gc_members.json not set up

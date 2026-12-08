@@ -158,6 +158,9 @@ _UIA_TIMEOUT = 30.0
 # A region at most this tall (of the window) is read twice: the chat header and the banner
 # under it, where a title Windows OCR dropped decides which chat a message goes to.
 _TWO_PASS_BAND = 0.3
+# ... and a region at most this fraction of its width (the chat list, the search results):
+# their rows are GC names too ("ISEA-WH-(2,5.." came back with no name, live 2026-12-09).
+_TWO_PASS_COLUMN = 0.4
 
 
 def _abandon_uia_thread() -> OCRError:
@@ -687,6 +690,7 @@ class WindowsBackend(Backend):
         # Windows OCR is more accurate on larger text. A wide window is read as it is (a 2x
         # full read costs too much), but its header band is small and is always read at 2x.
         scale = 2 if full_w < 1400 or band else 1
+        column = box is not None and box[2] - box[0] <= full_w * _TWO_PASS_COLUMN
         if box is not None:
             img = img.crop(box)  # OCR cost scales with the area: the sidebar is ~1/5 of a read
         unscaled = img
@@ -702,7 +706,7 @@ class WindowsBackend(Backend):
             raise OCRError(f"Windows OCR failed: {exc!r}") from exc
         segs = [s for words in lines for s in wl.split_line(words)]
         obs = wl.to_observations(segs, img.width, img.height)
-        if band:
+        if band or column:
             obs = self._repaired(obs, unscaled, scale)
         if box is not None:
             obs = wl.offset_observations(obs, box, full_w, full_h)

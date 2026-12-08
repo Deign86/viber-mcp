@@ -243,6 +243,30 @@ def chat_rows(obs: list[dict], sidebar_right: float = _SIDEBAR_MAX_X) -> list[di
     return rows
 
 
+def mark_staff(rows: list[dict], staff: list[str]) -> list[dict]:
+    """`rows` of chat_rows with last_from "staff" where the preview names a colleague as the
+    sender ("Bea Santos: ito po photos"): in a GC that's us, not the client (live, 2026-12-09:
+    such a row read as "them"). `staff` are the colleagues' Viber names; a name the sidebar
+    cut short still matches by its start (5+ characters). Pure."""
+    keys = [k for k in (_name_key(n) for n in staff) if k]
+    out = []
+    for row in rows:
+        sender, colon, _ = (row.get("preview") or "")[:40].partition(":")
+        key = _name_key(sender) if colon else ""
+        if key and row.get("last_from") != "me" and any(
+                key == k or (len(key) >= 5 and k.startswith(key)) for k in keys):
+            row = {**row, "last_from": "staff"}
+        out.append(row)
+    return out
+
+
+def _name_key(name: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", name.translate(_LOOKALIKE).lower())
+
+
+_LOOKALIKE = str.maketrans({"I": "1", "l": "1", "|": "1", "O": "0", "o": "0"})
+
+
 def _chat_pane(elements: list[dict]):
     """The element whose left edge is where the chat list ends: the SplitView (Windows), else the
     chat pane's StackView (macOS's accessibility tree has no SplitView)."""
