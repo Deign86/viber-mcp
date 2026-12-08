@@ -47,7 +47,7 @@ def read(img, repair):
     """Title and subtitle as current_chat would pick them, from the shipping observe()."""
     backend = object.__new__(win.WindowsBackend)
     backend.grab = lambda: (img, (0, 0, img.width, img.height))
-    orig = win.WindowsBackend._repaired
+    orig = win.WindowsBackend.__dict__["_repaired"]
     if not repair:
         win.WindowsBackend._repaired = staticmethod(lambda obs, band, scale: obs)
     try:
