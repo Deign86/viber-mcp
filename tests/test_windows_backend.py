@@ -189,7 +189,7 @@ class TwoReads:
 
     def submit(self, fn, img):
         self.images.append(img)
-        words = self.reads[len(self.images) - 1]
+        words = self.reads[min(len(self.images), len(self.reads)) - 1]   # the last one repeats
 
         class Done:
             def result(self, timeout=None):
