@@ -308,25 +308,43 @@ def _background_colour(img, gray_level: int):
     return (gray_level,) * 3 + ((255,) if img.mode == "RGBA" else ())
 
 
-def merge_passes(first: list[dict], second: list[dict]) -> list[dict]:
-    """Observations of the normal read, repaired from the read without commas. Only two things
-    are taken from `second`: a line whose text ends with what `first` read at that place and
-    has more before it (the dropped front of a title), and a line where `first` read nothing.
-    Everything `first` read whole stays as it was."""
+def merge_passes(first: list[dict], second: list[dict], max_gap: float = 0.2) -> list[dict]:
+    """Observations of the normal read, repaired from the read without commas. Only this is
+    taken from `second`: a line whose text ends with what `first` read at that place and has
+    more before it (the dropped front of a title), a line that joins the pieces `first` read
+    of it (front and tail, the middle dropped; pieces at most `max_gap` of the width apart, so
+    never the sidebar and the header), and a line where `first` read nothing. Everything
+    `first` read whole stays as it was."""
     out = [dict(o) for o in first]
     for extra in second:
         ex0, ex1 = extra["x"], extra["x"] + extra.get("w", 0)
         ey = extra["y"] + extra.get("h", 0) / 2
-        near = [o for o in out
-                if abs((o["y"] + o.get("h", 0) / 2) - ey) <= max(o.get("h", 0), extra.get("h", 0), 1e-6) * 0.6
-                and o["x"] < ex1 and o["x"] + o.get("w", 0) > ex0]
+        near = sorted((o for o in out
+                       if abs((o["y"] + o.get("h", 0) / 2) - ey)
+                       <= max(o.get("h", 0), extra.get("h", 0), 1e-6) * 0.6
+                       and o["x"] < ex1 and o["x"] + o.get("w", 0) > ex0), key=lambda o: o["x"])
         if not near:
             out.append(dict(extra))
             continue
-        if len(near) != 1:
+        more = _fold(extra["text"])
+        pieces = [_fold(o["text"]) for o in near]
+        if not all(pieces) or len(more) <= sum(map(len, pieces)):
             continue
-        seen, more = _fold(near[0]["text"]), _fold(extra["text"])
-        if seen and len(more) > len(seen) and more.endswith(seen):
+        if len(near) == 1:
+            joins = more.endswith(pieces[0])
+        else:
+            gaps = [b["x"] - (a["x"] + a.get("w", 0)) for a, b in zip(near, near[1:])]
+            at, joins = 0, more.startswith(pieces[0]) and more.endswith(pieces[-1]) \
+                and max(gaps) <= max_gap
+            for piece in pieces:                       # every piece, in order
+                at = more.find(piece, at)
+                if at < 0:
+                    joins = False
+                    break
+                at += len(piece)
+        if joins:
+            for o in near[1:]:
+                out.remove(o)
             near[0].update(extra)
     out.sort(key=lambda o: (o["y"], o["x"]))
     return out

@@ -122,3 +122,14 @@ def test_merge_leaves_two_lines_side_by_side_alone():
     first = [_o("Chats", 0.02, 0.60, w=0.04), _o("CAVITE)", 0.50, 0.60, w=0.06)]
     second = [_o("Chats IDEA-WH-(2500SQM CAVITE)", 0.02, 0.60, w=0.54)]
     assert [o["text"] for o in wl.merge_passes(first, second)] == ["Chats", "CAVITE)"]
+
+
+def test_merge_joins_the_front_and_tail_the_first_read_got_of_one_title():
+    # At 16 px: "BEN-WH-(1,000-2,000SQM, RIZAL)" came back as "BEN-WH-(1" and "RIZAL)".
+    first = [_o("BEN-WH-(1", 0.35, 0.60, w=0.07), _o("RIZAL)", 0.52, 0.60, w=0.05),
+             _o("8 participants", 0.35, 0.78, w=0.09)]
+    second = [_o("BEN-WH-(1 000-2 OOOSQM RIZAL)", 0.35, 0.60, w=0.22), _o("8 participants", 0.35, 0.78, w=0.09)]
+    assert [o["text"] for o in wl.merge_passes(first, second)] == ["BEN-WH-(1 000-2 OOOSQM RIZAL)", "8 participants"]
+    # Pieces that the second read doesn't hold in that order are left alone.
+    second = [_o("RIZAL) something BEN-WH-(1", 0.35, 0.60, w=0.22)]
+    assert [o["text"] for o in wl.merge_passes(first, second)][:2] == ["BEN-WH-(1", "RIZAL)"]
