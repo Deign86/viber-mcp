@@ -1,0 +1,413 @@
+{
+  "schemaVersion": "report-1",
+  "run": {
+    "id": "01a25631-6c77-795b-bd16-de5632b016cf",
+    "specVersion": "0.1",
+    "runner": {
+      "name": "e2e",
+      "version": "0.26.1"
+    },
+    "status": "passed",
+    "exitCode": 0,
+    "startedAt": "2026-12-08T15:06:49.515Z",
+    "finishedAt": "2026-12-08T15:06:51.692Z",
+    "durationMs": 2177,
+    "project": {
+      "id": "viber-mcp-e2e",
+      "configDigest": "1a3f9e9594e0bd3f4e3ccdb7ab8c5fbe3eb55282bef45bd28349403695998fac"
+    },
+    "environment": {
+      "ci": false,
+      "trustNoticeShown": false,
+      "os": "linux 6.18.44-fc-v1362",
+      "arch": "x64",
+      "runtime": "node v22.23.4"
+    },
+    "vcs": {
+      "commit": "1f835249871605f9d0d754c46164b5ce7af92894",
+      "branch": "e2e/crm-flow",
+      "dirty": false
+    },
+    "targets": [
+      {
+        "id": "viber-mcp",
+        "index": 0,
+        "platform": "mcp",
+        "environment": "test",
+        "engine": {
+          "name": "none",
+          "version": "unversioned",
+          "spiVersion": 1
+        },
+        "capabilities": [],
+        "artifactCapabilities": [],
+        "stateCapability": false
+      }
+    ],
+    "serialGroups": [],
+    "results": [
+      {
+        "id": "1402bd0e8a632552bde39f5c084bbc246bd22a62de1aa7613ea8645635fac6c5",
+        "testId": "tests/contract.e2e.ts::server%20contract%20for%20the%20CRM%20flow::advertises%20the%20tools%20the%20CRM%20flow%20needs",
+        "kind": "test",
+        "declarationIndex": 2,
+        "titlePath": [
+          "server contract for the CRM flow",
+          "advertises the tools the CRM flow needs"
+        ],
+        "file": "tests/contract.e2e.ts",
+        "source": {
+          "file": "tests/contract.e2e.ts",
+          "line": 17,
+          "column": 3
+        },
+        "targetId": "viber-mcp",
+        "platform": "mcp",
+        "agent": "default",
+        "repeat": 0,
+        "tags": [],
+        "selected": true,
+        "status": "passed",
+        "attempts": [
+          {
+            "id": "01a25631-7436-7c39-88e0-c9fec8a18b3d",
+            "index": 0,
+            "status": "passed",
+            "startedAt": "2026-12-08T15:06:51.318Z",
+            "durationMs": 21,
+            "artifacts": [],
+            "secondaryErrors": [],
+            "cleanup": "complete",
+            "steps": []
+          }
+        ]
+      },
+      {
+        "id": "494072a7bd33e938a1215148d1dd4417e1d0bd7132e92ffa56e8c7be42e224eb",
+        "testId": "tests/contract.e2e.ts::server%20contract%20for%20the%20CRM%20flow::crm_snapshot%20takes%20a%20chat%20name%20and%20a%20screen%20limit%2C%20both%20optional",
+        "kind": "test",
+        "declarationIndex": 3,
+        "titlePath": [
+          "server contract for the CRM flow",
+          "crm_snapshot takes a chat name and a screen limit, both optional"
+        ],
+        "file": "tests/contract.e2e.ts",
+        "source": {
+          "file": "tests/contract.e2e.ts",
+          "line": 34,
+          "column": 3
+        },
+        "targetId": "viber-mcp",
+        "platform": "mcp",
+        "agent": "default",
+        "repeat": 0,
+        "tags": [],
+        "selected": true,
+        "status": "passed",
+        "attempts": [
+          {
+            "id": "01a25631-744c-700e-bc10-7d253ac80df5",
+            "index": 0,
+            "status": "passed",
+            "startedAt": "2026-12-08T15:06:51.340Z",
+            "durationMs": 11,
+            "artifacts": [],
+            "secondaryErrors": [],
+            "cleanup": "complete",
+            "steps": []
+          }
+        ]
+      },
+      {
+        "id": "39b6d9afa197a07e622143e10ef1ee82c3a93ca05fb1d12a1c06d272d4e21815",
+        "testId": "tests/contract.e2e.ts::server%20contract%20for%20the%20CRM%20flow::hands%20the%20client%20the%20CRM%20rules",
+        "kind": "test",
+        "declarationIndex": 4,
+        "titlePath": [
+          "server contract for the CRM flow",
+          "hands the client the CRM rules"
+        ],
+        "file": "tests/contract.e2e.ts",
+        "source": {
+          "file": "tests/contract.e2e.ts",
+          "line": 47,
+          "column": 3
+        },
+        "targetId": "viber-mcp",
+        "platform": "mcp",
+        "agent": "default",
+        "repeat": 0,
+        "tags": [],
+        "selected": true,
+        "status": "passed",
+        "attempts": [
+          {
+            "id": "01a25631-7457-7dc5-86f6-70b5f9318736",
+            "index": 0,
+            "status": "passed",
+            "startedAt": "2026-12-08T15:06:51.351Z",
+            "durationMs": 2,
+            "artifacts": [],
+            "secondaryErrors": [],
+            "cleanup": "complete",
+            "steps": []
+          }
+        ]
+      },
+      {
+        "id": "626e2a0fd45410f6b6f5a489390bcbf5b74b9a07976895b0efa5f38d32850dbc",
+        "testId": "tests/crm-notion.e2e.ts::Notion%20CRM%20databases::Clients%20has%20the%20fields%20the%20rules%20write%20to",
+        "kind": "test",
+        "declarationIndex": 0,
+        "titlePath": [
+          "Notion CRM databases",
+          "Clients has the fields the rules write to"
+        ],
+        "file": "tests/crm-notion.e2e.ts",
+        "source": {
+          "file": "tests/crm-notion.e2e.ts",
+          "line": 24,
+          "column": 3
+        },
+        "targetId": "viber-mcp",
+        "platform": "mcp",
+        "agent": "default",
+        "repeat": 0,
+        "tags": [],
+        "selected": false,
+        "status": "skipped",
+        "skip": {
+          "cause": "filtered",
+          "reason": "file not selected by a positional argument"
+        },
+        "attempts": []
+      },
+      {
+        "id": "bbcc1e7ecf888da02353df90712f216fe3dd465ccb6b92a5f87b7ce9b46785dc",
+        "testId": "tests/crm-notion.e2e.ts::Notion%20CRM%20databases::Owners%20keeps%20owner%20contacts%20and%20availability%20apart%20from%20Clients",
+        "kind": "test",
+        "declarationIndex": 1,
+        "titlePath": [
+          "Notion CRM databases",
+          "Owners keeps owner contacts and availability apart from Clients"
+        ],
+        "file": "tests/crm-notion.e2e.ts",
+        "source": {
+          "file": "tests/crm-notion.e2e.ts",
+          "line": 59,
+          "column": 3
+        },
+        "targetId": "viber-mcp",
+        "platform": "mcp",
+        "agent": "default",
+        "repeat": 0,
+        "tags": [],
+        "selected": false,
+        "status": "skipped",
+        "skip": {
+          "cause": "filtered",
+          "reason": "file not selected by a positional argument"
+        },
+        "attempts": []
+      },
+      {
+        "id": "57b0e2d8a86b676654f8829629d163b28701d985e98607704c21d44ae375d489",
+        "testId": "tests/crm-notion.e2e.ts::Notion%20CRM%20databases::Activity%20Log%20links%20each%20entry%20to%20a%20client%20and%20an%20owner",
+        "kind": "test",
+        "declarationIndex": 2,
+        "titlePath": [
+          "Notion CRM databases",
+          "Activity Log links each entry to a client and an owner"
+        ],
+        "file": "tests/crm-notion.e2e.ts",
+        "source": {
+          "file": "tests/crm-notion.e2e.ts",
+          "line": 70,
+          "column": 3
+        },
+        "targetId": "viber-mcp",
+        "platform": "mcp",
+        "agent": "default",
+        "repeat": 0,
+        "tags": [],
+        "selected": false,
+        "status": "skipped",
+        "skip": {
+          "cause": "filtered",
+          "reason": "file not selected by a positional argument"
+        },
+        "attempts": []
+      },
+      {
+        "id": "e38f07bab5c6394f73f892305467f0cc549017cf67ba1beb5e60d78382f84ac4",
+        "testId": "tests/crm-notion.e2e.ts::a%20crm_snapshot%20becomes%20a%20Clients%20row::the%20digest%20of%20My%20Notes%20is%20written%20to%20Clients%20and%20read%20back%20unchanged",
+        "kind": "test",
+        "declarationIndex": 5,
+        "titlePath": [
+          "a crm_snapshot becomes a Clients row",
+          "the digest of My Notes is written to Clients and read back unchanged"
+        ],
+        "file": "tests/crm-notion.e2e.ts",
+        "source": {
+          "file": "tests/crm-notion.e2e.ts",
+          "line": 93,
+          "column": 3
+        },
+        "targetId": "viber-mcp",
+        "platform": "mcp",
+        "agent": "default",
+        "repeat": 0,
+        "tags": [],
+        "selected": false,
+        "status": "skipped",
+        "skip": {
+          "cause": "filtered",
+          "reason": "file not selected by a positional argument"
+        },
+        "attempts": []
+      },
+      {
+        "id": "4473f482376fefe6ad4764e2d3422749f8e53e392626062d3c2d3fdf43335844",
+        "testId": "tests/live-my-notes.e2e.ts::Viber%20to%20CRM%20digest%2C%20live%20in%20My%20Notes::setup%20is%20ready%3A%20Viber%20running%20and%20the%20permissions%20granted",
+        "kind": "test",
+        "declarationIndex": 2,
+        "titlePath": [
+          "Viber to CRM digest, live in My Notes",
+          "setup is ready: Viber running and the permissions granted"
+        ],
+        "file": "tests/live-my-notes.e2e.ts",
+        "source": {
+          "file": "tests/live-my-notes.e2e.ts",
+          "line": 25,
+          "column": 3
+        },
+        "targetId": "viber-mcp",
+        "platform": "mcp",
+        "agent": "default",
+        "repeat": 0,
+        "tags": [],
+        "selected": false,
+        "status": "skipped",
+        "skip": {
+          "cause": "filtered",
+          "reason": "file not selected by a positional argument"
+        },
+        "attempts": []
+      },
+      {
+        "id": "1a80c2fbb0536f673d1f9c8e15916e68a2f37be2a830600bed51277356d1329b",
+        "testId": "tests/live-my-notes.e2e.ts::Viber%20to%20CRM%20digest%2C%20live%20in%20My%20Notes::a%20note%20saved%20to%20My%20Notes%20lands%20in%20My%20Notes",
+        "kind": "test",
+        "declarationIndex": 3,
+        "titlePath": [
+          "Viber to CRM digest, live in My Notes",
+          "a note saved to My Notes lands in My Notes"
+        ],
+        "file": "tests/live-my-notes.e2e.ts",
+        "source": {
+          "file": "tests/live-my-notes.e2e.ts",
+          "line": 36,
+          "column": 3
+        },
+        "targetId": "viber-mcp",
+        "platform": "mcp",
+        "agent": "default",
+        "repeat": 0,
+        "tags": [],
+        "selected": false,
+        "status": "skipped",
+        "skip": {
+          "cause": "filtered",
+          "reason": "file not selected by a positional argument"
+        },
+        "attempts": []
+      },
+      {
+        "id": "a48fe95f17010ad12cf9a513e749369ccd235a22cf3ea5d6827e06cda788b5cd",
+        "testId": "tests/live-my-notes.e2e.ts::Viber%20to%20CRM%20digest%2C%20live%20in%20My%20Notes::backread_chat%20reads%20the%20note%20back%20as%20our%20own%20newest%20message",
+        "kind": "test",
+        "declarationIndex": 4,
+        "titlePath": [
+          "Viber to CRM digest, live in My Notes",
+          "backread_chat reads the note back as our own newest message"
+        ],
+        "file": "tests/live-my-notes.e2e.ts",
+        "source": {
+          "file": "tests/live-my-notes.e2e.ts",
+          "line": 52,
+          "column": 3
+        },
+        "targetId": "viber-mcp",
+        "platform": "mcp",
+        "agent": "default",
+        "repeat": 0,
+        "tags": [],
+        "selected": false,
+        "status": "skipped",
+        "skip": {
+          "cause": "filtered",
+          "reason": "file not selected by a positional argument"
+        },
+        "attempts": []
+      },
+      {
+        "id": "62dc726a49f36bbe46e535a46a2f2fd56735166f5cc4551e8166ec98eee1b8ac",
+        "testId": "tests/live-my-notes.e2e.ts::Viber%20to%20CRM%20digest%2C%20live%20in%20My%20Notes::crm_snapshot%20digests%20the%20open%20chat%20without%20sending%20anything",
+        "kind": "test",
+        "declarationIndex": 5,
+        "titlePath": [
+          "Viber to CRM digest, live in My Notes",
+          "crm_snapshot digests the open chat without sending anything"
+        ],
+        "file": "tests/live-my-notes.e2e.ts",
+        "source": {
+          "file": "tests/live-my-notes.e2e.ts",
+          "line": 64,
+          "column": 3
+        },
+        "targetId": "viber-mcp",
+        "platform": "mcp",
+        "agent": "default",
+        "repeat": 0,
+        "tags": [],
+        "selected": false,
+        "status": "skipped",
+        "skip": {
+          "cause": "filtered",
+          "reason": "file not selected by a positional argument"
+        },
+        "attempts": []
+      }
+    ],
+    "errors": [],
+    "summary": {
+      "discovered": 11,
+      "selected": 3,
+      "executed": 3,
+      "passed": 3,
+      "failed": 0,
+      "interrupted": 0,
+      "flaky": 0,
+      "skipped": 0
+    },
+    "limits": {
+      "maxAgentContextBytes": 16384,
+      "maxLedgerBytes": 8192,
+      "maxObservationBytes": 262144,
+      "maxEventsPerStep": 1000,
+      "maxModelTokensPerCall": 64000
+    },
+    "usage": {
+      "discoveredResults": 11,
+      "maxAgentContextBytes": 0,
+      "maxLedgerBytes": 0,
+      "maxObservationBytes": 0,
+      "artifactBytes": 0,
+      "downloads": 0,
+      "events": 0,
+      "modelTokens": 0,
+      "maxModelCallsInStep": 0,
+      "maxActionStepsInStep": 0
+    }
+  }
+}
