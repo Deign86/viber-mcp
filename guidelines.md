@@ -484,6 +484,32 @@ each GC created and each template skipped or failed (with the reason).
 - Call scripts for staff: opening with their name + company, the property, the client's questions
   numbered, closing line; note any owner quirks (e.g. "text first, doesn't answer unknown calls").
 
+## CRM (Notion: "APG Realty CRM (Viber)")
+Viber is where the talking happens; the CRM in Notion is the record of it. This server can't
+write to Notion — use the Notion connector alongside it. If Notion isn't connected, say so and
+carry on with the Viber work.
+- **Three databases** under the page "APG Realty CRM (Viber)": **Clients** (one row per client
+  GC, titled with the GC name), **Owners** (one row per owner/contact number) and **Activity Log**
+  (one row per event, linked to the client and/or owner).
+- **Read before you act.** Before offering a listing or messaging an owner, look the client /
+  owner up in the CRM (search the GC name or the number): status, listings already sent, open
+  questions, handling rules. The CRM doesn't replace the backread rule — it tells you what to
+  look for.
+- **Write after you act.** After each of these, update the row and add one Activity Log entry:
+  a listing sent (add its title to Listings Sent), an owner asked or answering (Latest
+  Availability, Open Questions), a client reply that changes what they need, an ocular set or
+  done, an LOI or counter-offer, a client dropping out, a GC created (new Clients row from the
+  template). Set Last Activity, Last From and Next Step every time.
+- **Filling rows from Viber:** `crm_snapshot` (optionally with the chat name) gives the row's
+  fields for one chat in a short result; `list_chats` gives who wrote last and when. Use
+  `backread_chat` only when the exact wording matters.
+- **Only what was said.** No guesses in the CRM; a row that was filled without reading the chat
+  says so in Notes ("Seeded, not backread").
+- **Privacy (Data Privacy Act):** names, numbers, business and requirements only. Never IDs,
+  bank details or documents; an LOI is logged as "LOI received, <date>, <rent offered>", not
+  pasted. Owner contacts stay in Owners — never copy them into a Clients row. Brokers are
+  marked "Broker - ignore" and not followed up.
+
 ## Reliability notes
 - **The open chat can change under you** — the staff member may be using Viber at the same time.
   `reply`, `reply_to_message`, `put_draft`, `send_listing` and `send_files` act on whatever chat is
