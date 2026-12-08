@@ -273,6 +273,8 @@ def test_a_band_without_commas_is_one_read_and_a_wide_window_band_is_read_at_2x(
     assert len(pool.images) == 1 and pool.images[0].size == (3200, 288)
     b.observe()                                                   # the whole wide window: as it is
     assert pool.images[-1].size == (1600, 900)
+    b.observe(region=(0, 0, 0.25, 1))                             # its chat list column: at 2x
+    assert pool.images[-1].size == (800, 1800)
 
 
 def test_observe_reports_ocr_failures_as_ocr_errors(monkeypatch):

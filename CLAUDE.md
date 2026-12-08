@@ -282,6 +282,12 @@ Status:
   dropped — what the first read got whole is never replaced. Measured on a windows-latest
   runner with drawn Viber windows (Segoe UI 16-24 px): such titles 0 of 15 → 15 of 15,
   ordinary titles and subtitles unchanged. The band is also read at 2x on wide windows. The
+  chat list has the same loss (2026-12-09: the row "ISEA-WH-(2,5.." had no name), so a region
+  at most `_TWO_PASS_COLUMN` of the width (the chat list, the search results) is read the same
+  two ways, at 2x: drawn lists went from 0 of 8 comma names to all 8 read (bold digits can
+  still come back as letters, "500" as "SOO"), ~100 → ~240 ms a read.
+  `list_chats` marks a row whose preview names a colleague as the sender `last_from` "staff"
+  (`viber_ocr.mark_staff`, names from gc_members.json). The
   repaired title has no commas ("AEROS-WH-(1 250SQM BATANGAS)"): `_title_is` folds punctuation
   away, and `viber_crm.repair_title` puts them back for the CRM.
 - The "not in your contact list" banner appears on every unsaved-number chat — not an error.

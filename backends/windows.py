@@ -688,9 +688,10 @@ class WindowsBackend(Backend):
         box = wl.region_box(region, full_w, full_h)
         band = box is not None and box[3] - box[1] <= full_h * _TWO_PASS_BAND
         # Windows OCR is more accurate on larger text. A wide window is read as it is (a 2x
-        # full read costs too much), but its header band is small and is always read at 2x.
-        scale = 2 if full_w < 1400 or band else 1
+        # full read costs too much), but its header band and its chat list column are small
+        # and are always read at 2x (at 1x a wide window's list still lost names).
         column = box is not None and box[2] - box[0] <= full_w * _TWO_PASS_COLUMN
+        scale = 2 if full_w < 1400 or band or column else 1
         if box is not None:
             img = img.crop(box)  # OCR cost scales with the area: the sidebar is ~1/5 of a read
         unscaled = img
