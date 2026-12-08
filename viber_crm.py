@@ -95,7 +95,7 @@ def staff_wrote(text: str, client_names: list[str], staff: list[str]) -> bool:
     for target in targets:
         if any(target.startswith(k) or k.startswith(target) for k in staff_keys):
             continue
-        if any(target.startswith(k) or k.startswith(target) for k in client_keys):
+        if len(target) >= 3 and any(target.startswith(k) or k.startswith(target) for k in client_keys):
             return True
     return False
 
@@ -177,14 +177,18 @@ def snapshot(chat: dict, backread: dict, tail: int = TAIL, staff: list[str] | No
         if t and t not in listings:
             listings.append(t)
     texts = [m.get("text") or "" for m in messages]
+    # "agent po kayo?" answered yes counts only when this account asked: asked by someone
+    # else it may be the client asking us. Either way `broker_question` points at it.
     says_broker = any(_BROKER.search(m.get("text") or "") for m in theirs)
+    broker_question = False
     for i, m in enumerate(messages):
-        if says_broker:
-            break
-        if _BROKER_ASK.search(m.get("text") or ""):
+        if not _BROKER_ASK.search(m.get("text") or ""):
+            continue
+        broker_question = True
+        if m.get("from") == "me":
             answer = next((n for n in messages[i + 1:] if n.get("from") != "me"
                            and (n.get("text") or "").strip()), None)
-            says_broker = answer is not None and bool(_YES.match(answer.get("text") or ""))
+            says_broker = says_broker or (answer is not None and bool(_YES.match(answer.get("text") or "")))
     if parts:
         kind = "client_gc"
     elif chat.get("is_group"):
@@ -215,7 +219,7 @@ def snapshot(chat: dict, backread: dict, tail: int = TAIL, staff: list[str] | No
         "they_replied": bool(theirs),
         "mentions": {"ocular": any(_OCULAR.search(t) for t in texts),
                      "loi": any(_LOI.search(t) for t in texts),
-                     "says_broker": says_broker},
+                     "says_broker": says_broker, "broker_question": broker_question},
         "their_latest": [_short(m["text"]) for m in theirs if (m.get("text") or "").strip()][-tail:],
         "our_latest": [_short(m["text"]) for m in mine
                        if (m.get("text") or "").strip() and not is_our_listing(m["text"])

@@ -300,6 +300,10 @@ def crm_snapshot(chat: str = "", screens: int = 15) -> dict:
     ocular / LOI / "I'm a broker" came up, and the last few messages of each side (shortened).
     Much cheaper to read than backread_chat; use that when the wording matters. Sends nothing.
 
+    In a group Viber gives no sender names: a colleague's template, listing and "@client"
+    greeting are counted as ours, but any other message from someone else may still be a
+    colleague's. Confirm who wrote last (list_chats' preview) before recording a client reply.
+
     Args:
         chat: chat name to open first (search_and_open). Empty = the chat that is open now.
         screens: max screens to scroll up.

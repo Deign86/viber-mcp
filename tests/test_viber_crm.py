@@ -46,7 +46,7 @@ def test_snapshot_of_a_client_gc():
     assert out["template"]["budget"] == "80k"
     assert out["listings_sent"] == ["COMMERCIAL SPACE FOR LEASE – PASIG CITY"]
     assert out["last_from"] == "us" and out["they_replied"]
-    assert out["mentions"] == {"ocular": True, "loi": False, "says_broker": False}
+    assert out["mentions"] == {"ocular": True, "loi": False, "says_broker": False, "broker_question": False}
     assert out["their_latest"] == ["pwede po ba ocular sa friday"]
     assert out["our_latest"][-1] == "sige po, i-confirm po namin"
     assert all("FOR LEASE" not in t for t in out["our_latest"])
@@ -214,19 +214,35 @@ def test_an_owner_who_pastes_a_listing_in_a_one_to_one_chat_is_not_us():
 def test_broker_who_answers_yes_when_asked_or_speaks_of_their_client():
     chat = {"title": "DINA-WH-(1,250SQM, BATANGAS)", "is_group": True}
     asked = viber_crm.snapshot(chat, _backread(
-        ("them", "text", "And negotiable po ba price? 90-100 per sqm lang po"),
-        ("them", "text", "agent po kayo ma'am?"),
-        ("them", "text", "Opo"),
-        ("them", "text", "sorry po direct client lang po kami")), staff=STAFF)
-    assert asked["mentions"]["says_broker"]
+        ("me", "text", "agent po kayo ma'am?"),
+        ("them", "text", "Opo")), staff=STAFF)
+    assert asked["mentions"]["says_broker"] and asked["mentions"]["broker_question"]
     denied = viber_crm.snapshot(chat, _backread(
         ("me", "text", "broker po ba kayo?"), ("them", "text", "hindi po, kami mismo")))
-    assert not denied["mentions"]["says_broker"]
+    assert not denied["mentions"]["says_broker"] and denied["mentions"]["broker_question"]
     spoke = viber_crm.snapshot(chat, _backread(
         ("them", "text", "can I offer this po to our client?")))
     assert spoke["mentions"]["says_broker"]
     budget = viber_crm.snapshot(chat, _backread(("them", "text", "90 per sqm lang po budget ni client")))
     assert budget["mentions"]["says_broker"]
+
+
+def test_a_broker_question_between_others_is_pointed_at_not_decided():
+    # Seen live: a colleague asked "agent po kayo ma'am?" and the client said "Opo". The same
+    # two lines are also a client asking us and a colleague answering, and the UI tree doesn't
+    # say who wrote which: the digest flags the question and leaves the verdict to a read.
+    chat = {"title": "DINA-WH-(1,250SQM, BATANGAS)", "is_group": True}
+    out = viber_crm.snapshot(chat, _backread(
+        ("them", "text", "agent po kayo ma'am?"),
+        ("them", "text", "Opo"),
+        ("them", "text", "sorry po direct client lang po kami")), staff=STAFF)
+    assert out["mentions"]["broker_question"] and not out["mentions"]["says_broker"]
+
+
+def test_a_one_letter_mention_proves_nothing():
+    chat = {"title": "CARLO-WH-(200SQM, PARANAQUE)", "is_group": True}
+    out = viber_crm.snapshot(chat, _backread(("me", "text", GC_TEMPLATE), ("them", "text", "ok @c")), staff=STAFF)
+    assert out["last_from"] == "them"
 
 
 def test_note_says_incomplete_only_when_it_is():
