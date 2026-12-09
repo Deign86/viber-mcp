@@ -232,8 +232,28 @@ def test_a_full_window_read_is_one_read(monkeypatch):
     monkeypatch.setattr(bw, "_ocr_pool", pool)
     assert [o["text"] for o in b.observe()] == ["BATANGAS)"]
     assert len(pool.images) == 1
-    b.observe(region=(0, 0, 0.36, 1))                             # the sidebar column: one read too
+    b.observe(region=(0, 0, 0.36, 1))                             # a sidebar with no comma: one read
     assert len(pool.images) == 2
+
+
+def test_the_chat_list_column_is_read_again_without_its_commas(monkeypatch):
+    # 2026-12-09: the sidebar row "ISEA-WH-(2,5.." came back with no name (the same dropped
+    # token as the header's), so list_chats had a row with name "".
+    from PIL import ImageDraw
+    img = Image.new("RGB", (1000, 800), "black")
+    d = ImageDraw.Draw(img)
+    for x in (80, 92, 110, 122):
+        d.rectangle((x, 300, x + 7, 312), fill="white")
+    d.rectangle((102, 310, 104, 315), fill="white")               # the comma in the row's name
+    b = bw.WindowsBackend()
+    monkeypatch.setattr(b, "grab", lambda: (img, (0, 0, 1000, 800)))
+    stamp = ("11/30/2026", 520, 600, 120, 24)                     # px in the 2x column image
+    pool = TwoReads([stamp], [("DEMO-WH-(2 5", 160, 600, 200, 24), stamp])
+    monkeypatch.setattr(bw, "_ocr_pool", pool)
+    obs = b.observe(region=(0, 0, 0.36, 1))
+    assert len(pool.images) == 2 and pool.images[0].tobytes() != pool.images[1].tobytes()
+    assert [o["text"] for o in obs] == ["DEMO-WH-(2 5", "11/30/2026"]
+    assert obs[0]["x"] == pytest.approx(0.08)
 
 
 def test_a_failed_second_read_leaves_the_first(monkeypatch):
@@ -253,6 +273,8 @@ def test_a_band_without_commas_is_one_read_and_a_wide_window_band_is_read_at_2x(
     assert len(pool.images) == 1 and pool.images[0].size == (3200, 288)
     b.observe()                                                   # the whole wide window: as it is
     assert pool.images[-1].size == (1600, 900)
+    b.observe(region=(0, 0, 0.25, 1))                             # its chat list column: at 2x
+    assert pool.images[-1].size == (800, 1800)
 
 
 def test_observe_reports_ocr_failures_as_ocr_errors(monkeypatch):
