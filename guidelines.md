@@ -23,6 +23,11 @@ go-ahead, don't show plans for approval, don't leave drafts. Only stop and ask w
   shows `last_from: "staff"` when the preview names a colleague; in the chat, read who wrote the
   latest replies before answering. Example: a client asked for unit numbers for her LOI and Ma'am
   Bea was already coordinating it with her — that was Bea's to answer, not ours.
+- **Negotiations go to Sir Mark, never straight to the owner.** When a client asks to negotiate
+  (a lower rate, "can we do ₱800/sqm instead", other terms), don't relay it to the owner and don't
+  answer it yourself. Tell Sir Mark on BOTH his Viber accounts ("Sir Mark/Sean" and "Sean"): the
+  GC, the listing, the posted rate and the client's counter — and let him decide, so we never
+  offend an owner. To the client, at most say it's noted and we'll get back to them.
 - **Right chat.** Every tool that writes into "the open chat" (`reply`, `reply_to_message`,
   `put_draft`, `send_files`, `send_listing`) takes `expect_chat` — ALWAYS pass the name you opened
   (or the number): the tool reads the chat header and refuses if another chat is open (the staff
