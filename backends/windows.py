@@ -524,34 +524,11 @@ class WindowsBackend(Backend):
         return hwnd
 
     def focus(self) -> None:
-        """Make Viber renderable WITHOUT activating it: un-minimize/show with SW_SHOWNOACTIVATE,
-        and bring it onto the main screen if it's mostly elsewhere (`_keep_on_primary`)."""
+        """Make Viber renderable WITHOUT activating it: un-minimize/show with SW_SHOWNOACTIVATE."""
         hwnd = self._hwnd()
         if win32gui.IsIconic(hwnd) or not win32gui.IsWindowVisible(hwnd):
             win32gui.ShowWindow(hwnd, win32con.SW_SHOWNOACTIVATE)
             time.sleep(0.5)
-        self._keep_on_primary(hwnd)
-
-    def _keep_on_primary(self, hwnd: int) -> bool:
-        """Move Viber's window onto the main monitor when it's mostly off it: on a monitor that's
-        switched off or unplugged Qt draws nothing and PrintWindow captured black, so OCR saw no
-        text and every tool failed (2026-12-05). No activation, no z-order change. True if moved."""
-        try:
-            primary = win32api.MonitorFromPoint((0, 0), win32con.MONITOR_DEFAULTTOPRIMARY)
-            work = win32api.GetMonitorInfo(primary)["Work"]
-            target = wl.placement_on_primary(win32gui.GetWindowRect(hwnd), work)
-            if target is None:
-                return False
-            if win32gui.GetWindowPlacement(hwnd)[1] == win32con.SW_SHOWMAXIMIZED:
-                win32gui.ShowWindow(hwnd, win32con.SW_SHOWNOACTIVATE)  # un-maximize, keep focus
-            x, y, w, h = target
-            win32gui.SetWindowPos(hwnd, 0, x, y, w, h, win32con.SWP_NOACTIVATE
-                                  | win32con.SWP_NOZORDER | win32con.SWP_NOOWNERZORDER)
-            self._target_node = None  # element positions changed with the window
-            time.sleep(0.5)  # let Qt re-layout and redraw before the capture
-            return True
-        except Exception:
-            return False  # best effort: never fail a tool over window placement
 
     def open_url(self, url: str) -> None:
         # The viber:// handler makes Viber navigate; Windows may raise its window. Hand the

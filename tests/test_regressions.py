@@ -3681,33 +3681,3 @@ def test_is_phone_number():
     from viber_ui import _is_phone_number
     assert _is_phone_number("+639275555803") and _is_phone_number("0927 555 5803")
     assert not _is_phone_number("Max Alpha") and not _is_phone_number("Alpha Premier Group")
-
-
-# --- 2026-12-05: Viber on a switched-off second monitor captured black ---------------------
-# The window sat on a portrait monitor (888x1568) that was off: PrintWindow returned a black
-# image, OCR read nothing, and search_and_open/list_chats failed even after restart_viber.
-# focus() now moves the window onto the main screen when it's mostly off it.
-
-def test_window_on_other_monitor_moves_to_main_screen_centred():
-    from backends import _winlogic as wl
-    work = (0, 0, 1920, 1040)  # 1080p main screen minus the taskbar
-    x, y, w, h = wl.placement_on_primary((1920, -300, 2808, 1268), work)
-    assert (w, h) == wl.HOME_SIZE
-    assert (x, y) == ((1920 - w) // 2, (1040 - h) // 2)
-
-
-def test_window_already_on_main_screen_is_left_alone():
-    from backends import _winlogic as wl
-    assert wl.placement_on_primary((100, 50, 1200, 1017), (0, 0, 1920, 1040)) is None
-    # mostly on it (a sliver hangs over the edge) also stays where the user put it
-    assert wl.placement_on_primary((1000, 0, 2100, 967), (0, 0, 1920, 1040)) is None
-
-
-def test_window_off_every_screen_or_too_big_fits_the_work_area():
-    from backends import _winlogic as wl
-    small = (0, 40, 1366, 728)  # 1366x768 laptop with the taskbar on top
-    x, y, w, h = wl.placement_on_primary((-32000, -32000, -31000, -31000), small)
-    assert w <= 1366 and h <= 688 and x >= 0 and y >= 40
-    assert x + w <= 1366 and y + h <= 728
-    # a zero-size rect (minimized off screen) is moved too
-    assert wl.placement_on_primary((0, 0, 0, 0), (0, 0, 1920, 1040)) is not None
