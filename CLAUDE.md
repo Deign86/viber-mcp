@@ -223,19 +223,6 @@ Status:
   `ControlFromPoint`: with Viber covered that's the user's window).
 - **Search-result UIA delegates are whole sections**, not rows — click the OCR'd row position.
 - Capture with `PrintWindow(..., PW_RENDERFULLCONTENT)`; it works while Viber is covered.
-- **Viber must sit on the main screen.** On a monitor that's switched off or unplugged Qt
-  draws nothing and PrintWindow captures black (2026-12-05: every tool failed, restart didn't
-  help). `focus()` → `_keep_on_primary` moves a window that's mostly off the main monitor's
-  work area back onto it (`_winlogic.placement_on_primary`, centred at `HOME_SIZE`), with
-  SWP_NOACTIVATE so the user's foreground app keeps focus.
-- **The display must be awake.** With it asleep or the monitor off (2026-12-06, 2026-12-08)
-  PrintWindow returns an all-black window and every tool failed — restart_viber can't help.
-  At start the server holds a power request (`keep_awake`: SetThreadExecutionState
-  ES_CONTINUOUS|SYSTEM|DISPLAY on its own daemon thread; macOS `caffeinate -d -i -w <pid>`),
-  setting "Keep the display on" = `VIBER_MCP_KEEP_DISPLAY_ON`. `grab()` checks every frame
-  (`_winlogic.blank_capture`): a black one → `wake_display()` (one-shot DISPLAY_REQUIRED + a
-  zero-pixel mouse move) + RedrawWindow, re-captured for up to `_WAKE_WAIT` s, then OCRError
-  `display_off_message` (says if the PC is locked) instead of an empty OCR.
 - **Speed (profiled 2026-10-21 on the live app).** OCR takes the raw BGRA pixels straight into a
   `SoftwareBitmap` (the PNG round trip cost more than recognition; words are identical).
   `observe(region=(l, t, r, b))` crops before OCR — the sidebar is ~5x cheaper, the header band
@@ -290,6 +277,11 @@ Status:
   (`viber_ocr.mark_staff`, names from gc_members.json). The
   repaired title has no commas ("AEROS-WH-(1 250SQM BATANGAS)"): `_title_is` folds punctuation
   away, and `viber_crm.repair_title` puts them back for the CRM.
+- **A black PrintWindow capture is Viber's disappearing-messages feature** (it blocks screen
+  capture while it is on in the open chat), not the display or the monitor. The "keep the
+  display on / wake it / move the window to the main screen" changes (#73, #74) were reverted
+  on 2026-12-09: they brought Viber's window to the front. Nothing may move, redraw or
+  activate the window to get a capture.
 - The "not in your contact list" banner appears on every unsaved-number chat — not an error.
 
 **Linux:** hardest target — Wayland heavily restricts screen capture and synthetic input; X11

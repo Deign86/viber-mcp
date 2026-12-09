@@ -57,27 +57,6 @@ def auto_start_on() -> bool:
     return config.env("VIBER_MCP_AUTO_START", "true").lower() not in {"false", "0", "no", "off"}
 
 
-def keep_display_on_setting() -> bool:
-    return config.env("VIBER_MCP_KEEP_DISPLAY_ON", "true").lower() not in {"false", "0", "no", "off"}
-
-
-def keep_display_on() -> bool:
-    """At server start: ask the OS to keep the display (and the PC) awake while the server runs,
-    unless the "Keep the display on" setting (VIBER_MCP_KEEP_DISPLAY_ON) is off. With the
-    display asleep Viber draws nothing, so every tool failed until someone woke the PC
-    (2026-12-06, 2026-12-08). True if the request is in place."""
-    if not keep_display_on_setting():
-        return False
-    try:
-        on = bool(_backend().keep_awake())
-    except Exception as exc:  # noqa: BLE001 — never keep the server from starting
-        _log(f"couldn't ask the OS to keep the display on: {exc!r}")
-        return False
-    if on:
-        _log("keeping the display awake while the server runs")
-    return on
-
-
 def _backend():
     return backends.get_backend()
 
@@ -172,8 +151,7 @@ def status() -> dict:
             "responding": running and b.app_responding(),
             "main_screen": running and _main_screen(b),
             "updating": b.updater_running(),
-            "auto_start": auto_start_on(),
-            "keep_display_on": keep_display_on_setting()}
+            "auto_start": auto_start_on()}
 
 
 def start(timeout: float = START_TIMEOUT) -> dict:

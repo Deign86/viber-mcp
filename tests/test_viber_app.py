@@ -223,7 +223,7 @@ def test_restart_starts_a_viber_that_wasnt_running(monkeypatch, clock):
 def test_status_never_starts_viber(monkeypatch, clock):
     fake = _use(monkeypatch, AppBackend(clock, running=False))
     assert viber_app.status() == {"running": False, "responding": False, "main_screen": False,
-                                  "updating": None, "auto_start": True, "keep_display_on": True}
+                                  "updating": None, "auto_start": True}
     assert fake.launches == []
 
 

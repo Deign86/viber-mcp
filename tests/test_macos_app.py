@@ -242,30 +242,3 @@ def test_updater_running_sees_viber_app_being_replaced_or_its_updater(monkeypatc
     processes.append((900, os.getuid(), app + "/Contents/Frameworks/Sparkle.framework/Versions/B/"
                                              "Autoupdate"))
     assert b.updater_running() == "Autoupdate"
-
-
-# --- keeping the display awake (Windows twin: test_keep_awake_holds_a_display_...) ---------
-
-class _Caffeinate:
-    def __init__(self):
-        self.done = None
-
-    def poll(self):
-        return self.done
-
-
-def test_keep_awake_runs_caffeinate_tied_to_the_server_once(monkeypatch):
-    started, proc = [], _Caffeinate()
-    monkeypatch.setattr(macos.subprocess, "Popen", lambda args, **kw: started.append(args) or proc)
-    b = _backend()
-    assert b.keep_awake() is True and b.keep_awake() is True
-    assert started == [["caffeinate", "-d", "-i", "-w", str(os.getpid())]]
-    proc.done = 0  # caffeinate ended: started again
-    assert b.keep_awake() is True and len(started) == 2
-
-
-def test_wake_display_declares_the_user_active(monkeypatch):
-    ran = []
-    monkeypatch.setattr(macos.subprocess, "run", lambda args, **kw: ran.append(args))
-    _backend().wake_display()
-    assert ran == [["caffeinate", "-u", "-t", "2"]]

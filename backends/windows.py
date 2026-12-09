@@ -47,11 +47,6 @@ from .base import Backend, OCRError, looks_like_updater
 _VIBER_EXE = "viber.exe"
 _PW_RENDERFULLCONTENT = 2
 _WHEEL_GAP = 0.005  # between posted wheel notches; Qt queues them (30 ms each made 60 notches ~2 s)
-# SetThreadExecutionState: the display and the system stay on while the thread holding it lives.
-_ES_CONTINUOUS, _ES_SYSTEM_REQUIRED, _ES_DISPLAY_REQUIRED = 0x80000000, 0x00000001, 0x00000002
-_AWAKE_REASSERT = 60.0  # seconds between re-stating it (cheap; survives a policy reset)
-_WAKE_WAIT = 6.0        # how long a black capture is given to come back after waking the display
-_DESKTOP_SWITCHDESKTOP = 0x0100
 
 try:
     ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # per-monitor v2
@@ -529,34 +524,11 @@ class WindowsBackend(Backend):
         return hwnd
 
     def focus(self) -> None:
-        """Make Viber renderable WITHOUT activating it: un-minimize/show with SW_SHOWNOACTIVATE,
-        and bring it onto the main screen if it's mostly elsewhere (`_keep_on_primary`)."""
+        """Make Viber renderable WITHOUT activating it: un-minimize/show with SW_SHOWNOACTIVATE."""
         hwnd = self._hwnd()
         if win32gui.IsIconic(hwnd) or not win32gui.IsWindowVisible(hwnd):
             win32gui.ShowWindow(hwnd, win32con.SW_SHOWNOACTIVATE)
             time.sleep(0.5)
-        self._keep_on_primary(hwnd)
-
-    def _keep_on_primary(self, hwnd: int) -> bool:
-        """Move Viber's window onto the main monitor when it's mostly off it: on a monitor that's
-        switched off or unplugged Qt draws nothing and PrintWindow captured black, so OCR saw no
-        text and every tool failed (2026-12-05). No activation, no z-order change. True if moved."""
-        try:
-            primary = win32api.MonitorFromPoint((0, 0), win32con.MONITOR_DEFAULTTOPRIMARY)
-            work = win32api.GetMonitorInfo(primary)["Work"]
-            target = wl.placement_on_primary(win32gui.GetWindowRect(hwnd), work)
-            if target is None:
-                return False
-            if win32gui.GetWindowPlacement(hwnd)[1] == win32con.SW_SHOWMAXIMIZED:
-                win32gui.ShowWindow(hwnd, win32con.SW_SHOWNOACTIVATE)  # un-maximize, keep focus
-            x, y, w, h = target
-            win32gui.SetWindowPos(hwnd, 0, x, y, w, h, win32con.SWP_NOACTIVATE
-                                  | win32con.SWP_NOZORDER | win32con.SWP_NOOWNERZORDER)
-            self._target_node = None  # element positions changed with the window
-            time.sleep(0.5)  # let Qt re-layout and redraw before the capture
-            return True
-        except Exception:
-            return False  # best effort: never fail a tool over window placement
 
     def open_url(self, url: str) -> None:
         # The viber:// handler makes Viber navigate; Windows may raise its window. Hand the
@@ -573,77 +545,9 @@ class WindowsBackend(Backend):
             _restore_foreground(prev)
         threading.Thread(target=guard, name="viber-fg-guard", daemon=True).start()
 
-    # --- display power -----------------------------------------------------------------
-    def keep_awake(self) -> bool:
-        """Ask Windows to keep the display and the PC on while the server runs (a power request,
-        like a video player's: the user can still lock the PC or turn the monitor off). With
-        the display asleep Qt draws nothing, PrintWindow returns black and every tool failed
-        (2026-12-06, 2026-12-08). The request belongs to the thread that made it and ends with
-        it, so one daemon thread holds it for the life of the process."""
-        if getattr(self, "_awake", None) is not None:
-            return True
-        flags = _ES_CONTINUOUS | _ES_SYSTEM_REQUIRED | _ES_DISPLAY_REQUIRED
-        ready, ok = threading.Event(), []
-
-        def hold():
-            ok.append(bool(ctypes.windll.kernel32.SetThreadExecutionState(flags)))
-            ready.set()
-            while ok[0]:
-                time.sleep(_AWAKE_REASSERT)
-                ctypes.windll.kernel32.SetThreadExecutionState(flags)
-
-        thread = threading.Thread(target=hold, name="viber-keep-awake", daemon=True)
-        thread.start()
-        ready.wait(5.0)
-        self._awake = thread if ok and ok[0] else None
-        return self._awake is not None
-
-    def wake_display(self) -> None:
-        """Turn a sleeping display back on: reset the display idle timer and send a mouse move of
-        zero pixels (input wakes a monitor Windows switched off; the cursor doesn't move)."""
-        try:
-            ctypes.windll.kernel32.SetThreadExecutionState(_ES_DISPLAY_REQUIRED)
-            win32api.mouse_event(win32con.MOUSEEVENTF_MOVE, 0, 0, 0, 0)
-        except Exception:  # noqa: BLE001 — best effort; the caller re-checks the capture
-            pass
-
-    @staticmethod
-    def _session_locked() -> bool:
-        """True while the PC is locked (the input desktop is the lock screen's, not ours)."""
-        user32 = ctypes.windll.user32
-        desk = user32.OpenInputDesktop(0, False, _DESKTOP_SWITCHDESKTOP)
-        if not desk:
-            return True
-        try:
-            return not user32.SwitchDesktop(desk)
-        finally:
-            user32.CloseDesktop(desk)
-
     # --- perception ------------------------------------------------------------------
     def grab(self):
-        """Render the Viber window off-screen. Returns (PIL image, (l, t, r, b) screen rect).
-        A black frame means the display is off or asleep: it's woken up and the window
-        re-captured; still black after _WAKE_WAIT s raises OCRError saying what to do (a black
-        image read as "no text" made every tool fail with misleading errors)."""
-        img, rect = self._capture()
-        if not wl.blank_capture(img.getextrema()):
-            return img, rect
-        deadline = time.monotonic() + _WAKE_WAIT
-        while time.monotonic() < deadline:
-            self.wake_display()
-            try:
-                win32gui.RedrawWindow(self._hwnd(), None, None, win32con.RDW_INVALIDATE
-                                      | win32con.RDW_ALLCHILDREN | win32con.RDW_UPDATENOW)
-            except Exception:  # noqa: BLE001
-                pass
-            time.sleep(0.5)
-            img, rect = self._capture()
-            if not wl.blank_capture(img.getextrema()):
-                return img, rect
-        raise OCRError(wl.display_off_message(self._session_locked()))
-
-    def _capture(self):
-        """One PrintWindow capture of Viber's window: (PIL image, screen rect)."""
+        """Render the Viber window off-screen. Returns (PIL image, (l, t, r, b) screen rect)."""
         self.focus()
         hwnd = self._hwnd()
         l, t, r, b = win32gui.GetWindowRect(hwnd)

@@ -82,15 +82,6 @@ class Backend(ABC):
         meanwhile."""
         return None
 
-    def keep_awake(self) -> bool:
-        """Keep the PC and its display from going to sleep while the server runs: with the
-        display off Viber draws nothing, so every capture is black and every tool fails.
-        Idempotent. True if the OS took the request; False where the backend can't."""
-        return False
-
-    def wake_display(self) -> None:
-        """Turn a display that went to sleep back on (a captured frame came back black)."""
-
     @abstractmethod
     def focus(self) -> None:
         """Bring Viber to the foreground (and un-minimize if needed)."""
