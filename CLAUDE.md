@@ -228,14 +228,6 @@ Status:
   help). `focus()` → `_keep_on_primary` moves a window that's mostly off the main monitor's
   work area back onto it (`_winlogic.placement_on_primary`, centred at `HOME_SIZE`), with
   SWP_NOACTIVATE so the user's foreground app keeps focus.
-- **The display must be awake.** With it asleep or the monitor off (2026-12-06, 2026-12-08)
-  PrintWindow returns an all-black window and every tool failed — restart_viber can't help.
-  At start the server holds a power request (`keep_awake`: SetThreadExecutionState
-  ES_CONTINUOUS|SYSTEM|DISPLAY on its own daemon thread; macOS `caffeinate -d -i -w <pid>`),
-  setting "Keep the display on" = `VIBER_MCP_KEEP_DISPLAY_ON`. `grab()` checks every frame
-  (`_winlogic.blank_capture`): a black one → `wake_display()` (one-shot DISPLAY_REQUIRED + a
-  zero-pixel mouse move) + RedrawWindow, re-captured for up to `_WAKE_WAIT` s, then OCRError
-  `display_off_message` (says if the PC is locked) instead of an empty OCR.
 - **Speed (profiled 2026-10-21 on the live app).** OCR takes the raw BGRA pixels straight into a
   `SoftwareBitmap` (the PNG round trip cost more than recognition; words are identical).
   `observe(region=(l, t, r, b))` crops before OCR — the sidebar is ~5x cheaper, the header band

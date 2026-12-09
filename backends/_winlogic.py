@@ -162,31 +162,6 @@ def placement_on_primary(win_rect, primary_work, min_share: float = 0.5):
     return x, y, w, h
 
 
-# A whole-window capture whose every channel stays at or below this is "black": Viber always
-# draws text, icons or its purple splash, so that's never a real frame.
-BLANK_MAX = 12
-
-DISPLAY_OFF = ("Viber's window captured black: the PC's display is off or asleep{locked}, so "
-               "Viber isn't drawing. It was woken up but stayed black. Wake the PC, turn the "
-               "monitor on{unlock}, then try again (restarting Viber won't help).")
-
-
-def blank_capture(extrema) -> bool:
-    """True for an all-black capture, from PIL's `Image.getextrema()`: per band (min, max) for a
-    multi-band image, one (min, max) for a single band. With the display off or asleep Qt draws
-    nothing and PrintWindow returns black (2026-12-06, 2026-12-08: every tool failed and a
-    Viber restart didn't help)."""
-    if not extrema:
-        return False
-    bands = [extrema] if isinstance(extrema[0], (int, float)) else list(extrema)
-    return all(hi <= BLANK_MAX for _, hi in bands)
-
-
-def display_off_message(locked: bool) -> str:
-    return DISPLAY_OFF.format(locked=" or the PC is locked" if locked else "",
-                              unlock=" and unlock it" if locked else "")
-
-
 # ---- Header titles Windows OCR drops ------------------------------------------------------
 # Windows OCR throws away a whole token that mixes letters with a number holding a thousands
 # comma: the header "AEROS-WH-(1,250SQM, BATANGAS)" came back as just "BATANGAS)" (live,

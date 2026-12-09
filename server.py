@@ -862,6 +862,4 @@ if __name__ == "__main__":
     threading.Thread(target=viber_drive.prune_downloads, daemon=True).start()
     # Ask for everything up front: macOS's permission prompts, Google's sign-in page if needed.
     threading.Thread(target=viber_setup.request_access, daemon=True).start()
-    # Keep the display awake: asleep, Viber draws nothing and every tool fails (black captures).
-    threading.Thread(target=viber_app.keep_display_on, daemon=True).start()
     mcp.run(transport="stdio")

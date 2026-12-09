@@ -441,31 +441,6 @@ class MacBackend(Backend):
         if prev and prev != self._live_pid():
             threading.Thread(target=self.hold_foreground, args=(prev, 4.0), daemon=True).start()
 
-    # --- display power -----------------------------------------------------------------
-    def keep_awake(self) -> bool:
-        """Keep the display and the Mac awake while the server runs: `caffeinate -d -i -w <our
-        pid>` (it ends with this process). Every window captures black while the display sleeps
-        (Windows twin: SetThreadExecutionState)."""
-        proc = getattr(self, "_caffeinate", None)
-        if proc is not None and proc.poll() is None:
-            return True
-        try:
-            self._caffeinate = subprocess.Popen(
-                ["caffeinate", "-d", "-i", "-w", str(os.getpid())], stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        except OSError:
-            self._caffeinate = None
-            return False
-        return True
-
-    def wake_display(self) -> None:
-        """Turn a sleeping display back on (`caffeinate -u` declares the user active)."""
-        try:
-            subprocess.run(["caffeinate", "-u", "-t", "2"], stdin=subprocess.DEVNULL,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
-        except (OSError, subprocess.TimeoutExpired):
-            pass
-
     # --- window geometry -------------------------------------------------------------
     def _window(self) -> dict:
         window = self._onscreen_window()
@@ -492,9 +467,6 @@ class MacBackend(Backend):
         `screencapture -l` (twice as slow) if that API is unavailable."""
         window_id = int(self._window()["kCGWindowNumber"])
         session = Quartz.CGSessionCopyCurrentDictionary() or {}
-        if not session.get("CGSSessionScreenIsLocked") and Quartz.CGDisplayIsAsleep(Quartz.CGMainDisplayID()):
-            self.wake_display()  # asleep but not locked: declare the user active, then look again
-            time.sleep(1.0)
         if session.get("CGSSessionScreenIsLocked") or Quartz.CGDisplayIsAsleep(Quartz.CGMainDisplayID()):
             # Every window captures black while the Mac is locked or its display sleeps.
             raise OCRError("The Mac's screen is locked or asleep, so Viber can't be read. Unlock "

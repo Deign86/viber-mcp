@@ -84,13 +84,6 @@ Quit does, and ended only if it doesn't within 10 seconds. On Windows Viber can'
 (its ✕ only hides it in the tray), so quitting ends it the way Task Manager does. Your chats are
 safe on Viber's servers.
 
-**The display is kept awake.** Viber draws nothing while the computer's display is asleep or off,
-so every tool would fail. While the Viber tools are connected, the computer and its display are
-kept from going to sleep (you can still lock it). If a capture still comes back black, the display
-is woken and Viber looked at again; if it stays black, Claude says to wake the computer or turn the
-monitor on, since restarting Viber can't fix it. Turn off **Keep the display on** in the
-extension's settings to let it sleep as usual.
-
 The extension serves Claude Desktop only. For Claude Code, use the setup below.
 
 ## Quick start (Windows)
