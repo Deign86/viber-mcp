@@ -367,6 +367,20 @@ def reply_to_message(n: int, text: str, send: bool = True, expect_chat: str = ""
 
 
 @viber_tool
+def greet_with_mention(display_name: str, greeting: str = "good morning po",
+                       after: str = "", expect_chat: str = "") -> dict:
+    """Send '<greeting> @<display_name><after>' in the OPEN chat with a real @mention (the person
+    is notified) — the way to bump ("up") a quiet client GC: "good morning po ma'am @Jane".
+
+    display_name: the client's name exactly as Viber's mention list shows it (their Viber name,
+    "Unknown" for a brand-new number). Refused, nothing sent, if no participant or several have
+    that name. expect_chat: the GC this must go to; refused if another chat is open — always
+    pass it. Returns `sent` and `verified` like reply."""
+    viber_send.require_open_chat(expect_chat)
+    return viber_ui.mention(display_name, greeting=greeting, after=after)
+
+
+@viber_tool
 def rename_group(new_name: str, expect_current: str = "") -> dict:
     """Rename the OPEN group chat (e.g. a client GC after the client accepts a listing:
     JANE-WH-(~, LAS PINAS) → JANE-WH-(240SQM, LAS PINAS)). Goes through the info panel's pencil

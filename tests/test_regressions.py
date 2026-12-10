@@ -3681,3 +3681,36 @@ def test_is_phone_number():
     from viber_ui import _is_phone_number
     assert _is_phone_number("+639275555803") and _is_phone_number("0927 555 5803")
     assert not _is_phone_number("Max Alpha") and not _is_phone_number("Alpha Premier Group")
+
+
+def test_greet_with_mention_refuses_when_another_chat_is_open(monkeypatch):
+    # Bumping a client GC must never land in whatever chat happens to be open.
+    import pytest
+    import server
+    import viber_send
+    import viber_ui
+
+    def wrong_chat(expect):
+        raise viber_send.SendError(f"The open chat is 'Other GC', not '{expect}'. Nothing was sent.")
+    called = []
+    monkeypatch.setattr(viber_send, "require_open_chat", wrong_chat)
+    monkeypatch.setattr(viber_ui, "mention", lambda *a, **k: called.append(a))
+    with pytest.raises(viber_send.SendError, match="Nothing was sent"):
+        getattr(server.greet_with_mention, "__wrapped__", server.greet_with_mention)(
+            "Jane", expect_chat="JANE-WH")
+    assert called == []
+
+
+def test_greet_with_mention_sends_greeting_and_name(monkeypatch):
+    import server
+    import viber_send
+    import viber_ui
+
+    seen = {}
+    monkeypatch.setattr(viber_send, "require_open_chat", lambda expect: {"title": expect})
+    monkeypatch.setattr(viber_ui, "mention",
+                        lambda name, greeting="Hello", number="", after="":
+                        seen.update(name=name, greeting=greeting, after=after) or {"sent": True})
+    fn = getattr(server.greet_with_mention, "__wrapped__", server.greet_with_mention)
+    assert fn("Jane", greeting="good morning po ma'am", expect_chat="JANE-WH")["sent"]
+    assert seen == {"name": "Jane", "greeting": "good morning po ma'am", "after": ""}
