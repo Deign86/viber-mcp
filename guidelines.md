@@ -412,6 +412,10 @@ each GC created and each template skipped or failed (with the reason).
   `Map:` link if it has one; otherwise build it from the address as
   `https://www.google.com/maps/search/?api=1&query=<building+street+barangay+city>` (no unit
   number). If you already sent a location without it, edit that message to add the pin.
+- **Bumping ("upping") a quiet client GC:** a greeting with the client's real @mention, never
+  "up po" — `greet_with_mention("<Viber name>", greeting="good morning po ma'am",
+  expect_chat="<GC>")`. Only when bumping or in the first message of the day, not on every
+  message. Skip GCs a colleague is handling and anyone who said they're a broker.
 - After sending, check `verified` (true = your text showed up as a new message of yours in the
   chat); if it's false or null, `list_messages` or a screenshot to confirm before reporting it as sent.
 - **Answer a client's question as a quote-reply** to that question (`reply_to_message(n, …)`), not
