@@ -512,7 +512,13 @@ carry on with the Viber work.
   a listing sent (add its title to Listings Sent), an owner asked or answering (Latest
   Availability, Open Questions), a client reply that changes what they need, an ocular set or
   done, an LOI or counter-offer, a client dropping out, a GC created (new Clients row from the
-  template). Set Last Activity, Last From and Next Step every time.
+  template). Set Last Activity, Last From and Next Step every time. Do it in the same turn,
+  before you report back — not when the staff member asks "is the CRM updated?". Batch work
+  (bumping GCs, handling unreads) ends with the CRM update for every client it touched.
+- **Write to the right row, without losing what's there.** Updating a text field replaces it:
+  read the row first and carry its Notes / Listings Sent over, adding today's line. Take the
+  page id from the row whose GC Name you matched, and check the GC Name in the result — a
+  shifted id once wrote one client's data onto another's row.
 - **Filling rows from Viber:** `crm_snapshot` (optionally with the chat name) gives the row's
   fields for one chat in a short result; `list_chats` gives who wrote last and when. Use
   `backread_chat` only when the exact wording matters.
