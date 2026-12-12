@@ -166,7 +166,6 @@ for anything that goes to a client. Never mix photos from a different listing.
   Rental Rates:
   • Unit: ₱650/sqm
   • Parking: ₱7,000/slot
-  • Negotiable
 
   Association Dues:
   • Unit: ₱99/sqm
@@ -208,6 +207,15 @@ for anything that goes to a client. Never mix photos from a different listing.
 - Run with `dry_run=True` first if anything is uncertain. If it returns `STOP`, finish the listed
   remaining steps by hand — never re-run it (that posts the listing twice). It also refuses when
   the listing is already the latest post in the GC.
+- **Review the team's listings (Team Deign GC).** Deign's team also posts each listing they find
+  in "Team Deign". Go through the ones posted since the last review and check each against the
+  company listing format and for anything wrong: the client-facing part (above the separator)
+  must not have the exact address, unit number, owner name or contact; no "negotiable" anywhere;
+  the contact block, disclaimer and separator are there; the internal part has the commission,
+  lease term, location with map link and the owner's contact. For each listing that needs a fix,
+  quote-reply it (`reply_to_message`) saying exactly what to change, ending with a real @mention
+  of the poster (type `@`, pick them from the list) so they're notified. Correct listings get no
+  reply. Report what was flagged.
 
 ## Client group chats (templates in APG CLIENTS)
 Staff post a client template (name, property type, SQM, budget, location, Viber number, often a
@@ -455,29 +463,38 @@ each GC created and each template skipped or failed (with the reason).
   your messages that has it, not just the latest.
 
 ## Ocular forms (site visits)
-- Use Max Alpha's **bold** OCULAR FORM format (APG OCULAR GC, 2026-11-17) whenever you send or
-  post an ocular form: the client-facing blank form in a client GC, and the filled copy the
-  staff posts in APG OCULAR. Same fields, same order, labels in bold, values plain text:
+- Always use the standardized **bold** OCULAR FORM format of the APG OCULAR GC (set by Max Alpha
+  2026-11-17; Deign made it the rule for every form 2026-12-12). Before posting, look at the last
+  few forms in APG OCULAR and match them. The filled copy posted in APG OCULAR:
 
   ```
   *OCULAR FORM*
+
   *Name:* <client name>
-  *GC name:* <the client's GC name, e.g. BIBE-CS-(25SQM, PASIG)>
+  *Gc name:* <the client's GC name, e.g. MARIE-WH-(442SQM, NOVALICHES)>
   *Company/Business name:* <company>
-  *Line of business* (what food po): <what they do>
-  *Contact number:* <client Viber number>
-  *Date of ocular:* Nov 17 (Tue)
-  *Time of ocular:* 1:00 PM
-  *Number of people attending:* 2
-  *Viewing site:* <listing folder name, e.g. Pasig, 25 Rosario>
+  *Line of business:* <what they do>
+  *Contact number:* <client's Viber number, from their template in APG CLIENTS>
+  *Date of ocular:* Dec 13 (Sunday)
+  *Time of ocular:* 11:00 AM
+  *Number of people attending:* ~
+  *Viewing site:* <listing folder name, e.g. Novaliches, 442 San Bartolome>
+
+  Map pin/Exact Location:
+
+  Location: <full address>
+  Map: <Google Maps link>
+
+  On site: <owner / caretaker / staff assisting (number)>
   ```
+  `~` when the headcount isn't known. No "Assigned:" line and no other notes inside the form;
+  updates (rescheduled, owner's time window) go in a separate message or a quote-reply.
 - Viber turns `*text*` into bold. After sending, look at the message (screenshot): the labels
-  must show bold, not literal asterisks. Don't bold the values, and keep the "(what … po)" hint
-  plain.
-- For a client, leave the fields they must answer blank (name, company, line of business,
-  contact, number attending) and prefill the date, time and viewing site. Don't put the owner's
-  name, number or address in the client's copy. The internal copy may add them as plain extra
-  lines (Contact: owner; Assigned:).
+  must show bold, not literal asterisks. Don't bold the values.
+- For a client, send only the top block (title and the labels) with the fields they must answer
+  blank (name, company, line of business, contact, number attending) and the date, time and
+  viewing site prefilled. Never the "Map pin/Exact Location" or "On site" part: no owner name,
+  number or exact address in the client's copy.
 - Don't promise a viewing time the owner hasn't confirmed: say "pending owner confirmation".
 
 ## Owners and follow-ups
