@@ -537,6 +537,13 @@ carry on with the Viber work.
   template). Set Last Activity, Last From and Next Step every time. Do it in the same turn,
   before you report back — not when the staff member asks "is the CRM updated?". Batch work
   (bumping GCs, handling unreads) ends with the CRM update for every client it touched.
+- **New listings for old clients** (Deign's rule, 2026-12-14). Every backread pass (bumping
+  GCs, handling unreads, a CRM sync) also reads **APR LISTING ONLY**, where new listings are
+  posted ("Added to Drive [File name:...]"). Match each new listing against the Clients rows
+  still looking (property type, sqm, location, budget, line of business). The usual listing rules
+  apply: same property type only, not in SOLD, not already in the client's Listings Sent, and
+  backread the GC first. When one fits, send it in that client's GC with `send_listing`, then
+  update the row and add an Activity Log entry. Report what was matched or that nothing fit.
 - **Write to the right row, without losing what's there.** Updating a text field replaces it:
   read the row first and carry its Notes / Listings Sent over, adding today's line. Take the
   page id from the row whose GC Name you matched, and check the GC Name in the result — a
