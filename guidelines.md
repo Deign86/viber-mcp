@@ -537,6 +537,15 @@ carry on with the Viber work.
   template). Set Last Activity, Last From and Next Step every time. Do it in the same turn,
   before you report back — not when the staff member asks "is the CRM updated?". Batch work
   (bumping GCs, handling unreads) ends with the CRM update for every client it touched.
+  **Incremental, never bulk** (Deign's rule, 2026-12-15): the CRM follows the Viber work one
+  action at a time — right after each `reply`, `send_listing`, `create_client_gc`, owner
+  message, ocular form or status quote-reply, update that client's / owner's row and log it.
+  Don't leave a day of work for a later sync: a catch-up pass over hundreds of chats is slow,
+  misses details, and is how duplicate rows and overwritten Notes happened on Dec 15.
+- **Find the existing row first.** The Clients database has hundreds of rows; a query with a
+  LIMIT, or one sorted by Last Activity, does not show them all. Before creating a row, look
+  up that exact GC Name (SQL `WHERE "GC Name" = ?`, or `LIKE 'PREFIX-%'`) across the whole
+  database; create only when nothing matches. Same for Owners, by number.
 - **New listings for old clients** (Deign's rule, 2026-12-14). Every backread pass (bumping
   GCs, handling unreads, a CRM sync) also reads **APR LISTING ONLY**, where new listings are
   posted ("Added to Drive [File name:...]"). Match each new listing against the Clients rows
