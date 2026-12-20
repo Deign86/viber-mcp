@@ -964,32 +964,64 @@ def _line_above(rows: list[dict], line: dict):
     return max(above, key=lambda o: o["y"]) if above else None
 
 
-def _tick_participant(name: str) -> None:
-    """Search the Add participants picker for `name` and tick its row."""
-    b = _backend()
-    search = _panel_search_type(name)
+def _settle(b) -> None:
+    """Let the picker finish moving before its rows are read: ticking the first contact makes
+    Viber insert a "N Selected" avatar strip above the search box, which slides the search box
+    and every row down (~45 px at 2026-12-20's window scale)."""
+    still = getattr(b, "wait_still", None)
+    if still:
+        still()
+
+
+def _locate_row(b, name: str, search: dict, timeout: float = 3.0):
+    """Fresh (search box, panel region, OCR rows, matching row) for `name`. The search box is
+    re-read from the UI tree each time, so a strip inserted above it since the last read moves
+    the region and the rows with it instead of leaving the click on the old spot."""
+    picker = add_participants_picker(b.elements())
+    if picker:
+        search = picker[0]
     region = _panel_region(search)
     hit, rows = None, []
-    deadline = time.time() + 3.0
+    deadline = time.time() + timeout
     while True:  # results can render a moment late
         rows = _panel_rows(_ocr_px(region), search)
         hit = picker_name_row(rows, name)
         if hit is None and _is_phone_number(name):
             hit = find_number_row(rows, name)[0]  # OCR slips in the digits (O/0, I/1)
         if hit or time.time() >= deadline:
-            break
+            return search, region, rows, hit
         time.sleep(0.25)
-    if hit is None:
-        raise UIError(f"Couldn't find '{name}' in the Add participants list; nothing was saved.")
-    before = _invite_count([], rows)
-    # A member given as a number (e.g. "+639275555803") matches the row's NUMBER line, which sits
-    # under the name line: the select circle is above it, and the number text itself doesn't tick
-    # (2026-11-28: Sir Mark's number never ticked, so every client GC failed at him).
+
+
+def _tick_participant(name: str, _by_name_fallback: bool = True) -> None:
+    """Search the Add participants picker for `name` and tick its row."""
+    b = _backend()
+    search = _panel_search_type(name)
+    _settle(b)
     is_number = _is_phone_number(name)
-    name_line = _line_above(rows, hit) if is_number else None
-    points = (select_circle_point([], hit, is_number, search=search),
-              _ocr_center(name_line or hit))
-    for point in points:
+    before = after = None
+    display_name = None
+    # 2026-12-20: Sir Mark (+639275555803) never ticked, twice. After the first contact is ticked
+    # Viber inserts the "N Selected" strip above the search box and the whole list slides down,
+    # so a point worked out from an earlier read lands in empty space. Every click attempt now
+    # re-reads the box and the rows first.
+    for attempt in range(3):  # the circle, the circle again from a fresh read, the name line
+        search, region, rows, hit = _locate_row(b, name, search)
+        if hit is None:
+            if attempt:
+                break
+            raise UIError(f"Couldn't find '{name}' in the Add participants list; nothing was saved.")
+        count = _invite_count([], rows)
+        if before is None:
+            before = count
+        # A member given as a number (e.g. "+639275555803") matches the row's NUMBER line, which
+        # sits under the name line: the select circle is above it, and the number text itself
+        # doesn't tick (2026-11-28: Sir Mark's number never ticked, so every client GC failed at him).
+        name_line = _line_above(rows, hit) if is_number else None
+        if name_line is not None:
+            display_name = name_line["text"]
+        point = (select_circle_point([], hit, is_number, search=search) if attempt < 2
+                 else _ocr_center(name_line or hit))
         b.click_at(*point)
         after = before
         deadline = time.time() + 3.0
@@ -998,6 +1030,11 @@ def _tick_participant(name: str) -> None:
             after = _invite_count([], _panel_rows(_ocr_px(region), search))
             if before is None or after is None or after == before + 1:
                 return
+        _settle(b)
+    # Ticking the row found by its display name worked by hand when the number search didn't.
+    if is_number and display_name and _by_name_fallback and _norm(display_name) != _norm(name):
+        _tick_participant(display_name, _by_name_fallback=False)
+        return
     raise UIError(f"Ticking '{name}' didn't register (selected {before} → {after}); nothing was saved.")
 
 
