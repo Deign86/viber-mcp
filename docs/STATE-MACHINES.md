@@ -64,6 +64,7 @@ into that GC and nowhere else; a rerun continues, never repeats.
 | --- | --- | --- | --- | --- | --- |
 | Planned | run | client shares a group ("Groups in common") | EXISTING CLIENT, nothing sent | | 258-270 |
 | Planned | run | intro not done ∧ not in the 1:1 chat | IntroSent | `send_message`, mark intro | 271-282 |
+| IntroSent | tick each staff member | row re-read after the panel settles, before every click | IntroSent (N+1 selected) | `_tick_participant` (I20) | viber_ui |
 | IntroSent | Save in Add participants | group appears | GroupMade | mark group=name | 293-310 |
 | GroupMade | rename fails / privacy blocked | | Stopped (GCError) | | 311-326 |
 | GroupMade | post template | header is the GC | TemplatePosted | mark template | 333-335 |
@@ -442,6 +443,20 @@ invalid state before the fix.
   the front back.
 - **Tests:** `test_the_front_app_is_the_active_one_not_the_topmost_window`,
   `test_a_hand_off_needs_viber_active_not_just_its_window_on_top`.
+
+### I20. Picker ticks missed after the "N Selected" strip slid in (impact 1). Fixed.
+
+- After the first contact is ticked, Viber inserts a "N Selected" avatar strip above the Add
+  participants search box and the whole list slides ~45 px down. `_tick_participant` read the
+  rows once and clicked twice from that read, so a read taken while the list slid clicked empty
+  space: 2026-12-20, Samet's GC failed twice at Sir Mark ("Ticking '+639275555803' didn't
+  register (selected 4 → 4)"); ticking by hand worked.
+- **Fix:** wait for the panel to be still after the search, re-read the search box and the rows
+  before EVERY click (circle, circle again, name line), and for a member given as a number fall
+  back to searching the display name shown above the number and ticking that row.
+- **Tests:** `test_tick_participant_waits_for_the_selected_strip_to_slide_in`,
+  `test_tick_participant_rereads_the_rows_before_its_second_click`,
+  `test_tick_participant_falls_back_to_the_display_name`.
 
 ### Checked, not bugs
 

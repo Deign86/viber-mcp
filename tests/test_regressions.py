@@ -3714,3 +3714,101 @@ def test_greet_with_mention_sends_greeting_and_name(monkeypatch):
     fn = getattr(server.greet_with_mention, "__wrapped__", server.greet_with_mention)
     assert fn("Jane", greeting="good morning po ma'am", expect_chat="JANE-WH")["sent"]
     assert seen == {"name": "Jane", "greeting": "good morning po ma'am", "after": ""}
+
+
+# 2026-12-20: Samet's GC failed twice at Sir Mark ("Ticking '+639275555803' didn't register
+# (selected 4 → 4)"). After the first contact is ticked Viber inserts a "N Selected" avatar strip
+# above the picker's search box and the whole list slides ~45 px down; a row read while it slides
+# is clicked where it USED to be. Ticking by hand (fresh positions, or searching the name) worked.
+
+class SlidingPickerBackend(NumberPickerBackend):
+    """The first read after a search shows the rows where they were before the strip slid in;
+    the next read (or wait_still) shows them 45 px lower, where the clicks must go."""
+    SHIFT = 45
+
+    def __init__(self):
+        super().__init__()
+        self.offset, self.pending, self.waited = 0, False, 0
+        self.contacts = list(self.CONTACTS)
+
+    def rows(self):
+        q = self.search_text.replace(" ", "")
+        return [c for c in self.contacts if q and (q in c[1] or c[0].lower().startswith(q.lower()))]
+
+    def type_into_focus(self, text):
+        super().type_into_focus(text)
+        self.pending = True          # the list re-renders and the strip slides in
+
+    def wait_still(self, timeout=2.0):
+        self.waited += 1
+        self._land()
+        return 0.0
+
+    def _land(self):
+        if self.pending:
+            self.pending, self.offset = False, self.SHIFT
+
+    def observe(self, region=None):
+        self.regions.append(region)
+        off = self.offset
+        out = [_obs(f"{self.counter}/250", 1000 / 1100, 120 / 967, 0.05, 0.02)]
+        for name, number in self.rows():
+            out.append(_obs(name, 790 / 1100, (self.NAME_Y + off) / 967, 0.12, self.LINE_H / 967))
+            out.append(_obs(number, 790 / 1100, (self.NUMBER_Y + off) / 967, 0.12, self.LINE_H / 967))
+        self._land()                 # the slide finishes right after this read
+        return out
+
+    def click_at(self, x, y, button="left", double=False):
+        self.clicks.append((x, y))
+        if self.SEARCH[0] <= x <= self.SEARCH[2] and self.SEARCH[1] <= y <= self.SEARCH[3]:
+            self.focus = "search"
+        circle_y = (self.NAME_Y + self.LINE_H + self.NUMBER_Y) / 2 + self.offset
+        if self.rows() and abs(x - self.CIRCLE_X) <= 9 and abs(y - circle_y) <= 9:
+            self.counter += 1
+
+
+def test_tick_participant_waits_for_the_selected_strip_to_slide_in(monkeypatch):
+    import viber_ui
+    fake = SlidingPickerBackend()
+    _use(monkeypatch, fake, fast_clock=True)
+    viber_ui._tick_participant("+639275555803")
+    assert fake.counter == 1 and fake.waited >= 1
+    x, y = fake.clicks[-1]
+    assert x == 1075 and abs(y - ((152 + 16 + 170) / 2 + 45)) <= 9   # the moved circle
+
+
+def test_tick_participant_rereads_the_rows_before_its_second_click(monkeypatch):
+    # Without wait_still (macOS fakes, or a slide that starts after the settle), the miss is
+    # followed by a fresh read, so the second click goes where the row is NOW.
+    import viber_ui
+
+    class NoSettle(SlidingPickerBackend):
+        wait_still = None
+
+    fake = NoSettle()
+    _use(monkeypatch, fake, fast_clock=True)
+    viber_ui._tick_participant("+639275555803")
+    assert fake.counter == 1
+
+
+def test_tick_participant_falls_back_to_the_display_name(monkeypatch):
+    # The number row is found but its circle never takes: tick the row found by the name above it.
+    import viber_ui
+
+    class NumberRowDead(NumberPickerBackend):
+        def rows(self):
+            q = self.search_text
+            return [c for c in self.CONTACTS if q and (q.replace(" ", "") in c[1] or c[0].lower().startswith(q.lower()))]
+
+        def click_at(self, x, y, button="left", double=False):
+            if "+63" in self.search_text or self.search_text.startswith("639"):
+                self.clicks.append((x, y))
+                if self.SEARCH[0] <= x <= self.SEARCH[2] and self.SEARCH[1] <= y <= self.SEARCH[3]:
+                    self.focus = "search"
+                return
+            super().click_at(x, y, button, double)
+
+    fake = NumberRowDead()
+    _use(monkeypatch, fake, fast_clock=True)
+    viber_ui._tick_participant("+639275555803")
+    assert fake.counter == 1 and fake.search_text == "Sir Mark/Sean"
