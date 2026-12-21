@@ -9,7 +9,8 @@ _INVISIBLE = dict.fromkeys(map(ord, "⁨⁩‎‏﻿"))
 _NO = r"(?:\s*(?:number|no\.?|num\.?|#))?"
 _LABELS = [
     ("company", r"company(?:\s*name)?|business\s*name"),
-    ("name", r"(?:client\s*|contact\s*)?name"),
+    # "FB NAME:" / "Facebook name:" (intern templates from FB) is the client's name too.
+    ("name", r"(?:client\s*|contact\s*|fb\s*|facebook\s*|viber\s*)?name"),
     ("property_type", r"type\s+of\s+property|property\s+type|property|type"),
     ("sqm", r"preferred\s+(?:sqm|size|area|floor\s+area)|sqm|size|floor\s+area"),
     ("budget", r"(?:preferred\s+)?budget"),

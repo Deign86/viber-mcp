@@ -238,6 +238,15 @@ each GC created and each template skipped or failed (with the reason).
   a listing was sent. A listing with several unit sizes gives the range: "Taytay Rizal, 500, 710,
   1,420" → `CE-WH-(500-1420SQM, TAYTAY)`. `create_client_gc` does this; if you name the GC
   yourself, do it too.
+- **Never edit or repost someone else's template.** A template posted by an intern, Ma'am Jean,
+  Sir Mark or any colleague stays exactly as they posted it: never quote-reply a "fixed" copy of
+  it in APG CLIENTS, and always quote-reply `DONE-<GC NAME>` to THEIR original message. Odd labels
+  (`FB NAME:`, `Company:`, `Contact #:`) are still a valid template — `create_client_gc` reads
+  them as is. A free-text inquiry ("Viber - 09…, company, needs") is also made into a GC straight
+  from the original (`create_client_gc` builds the template for the GC). Only the client's GC gets
+  the formatted template. If the client's Viber number or the property type is missing, make no
+  GC: quote-reply the poster asking for it. (Deign, Dec 21, 2026: an intern's `FB NAME` template
+  was reposted with `👤 Name:` and DONE went on the copy.) Your OWN templates you may edit, as below.
 - **Always fill the template itself too.** When a client has a preferred listing (the one they
   inquired about or picked), edit the template in APG CLIENTS (`edit_message`, your own post) so
   every blank or `~` the listing can answer is filled from it: type, SQM, location, and budget =
