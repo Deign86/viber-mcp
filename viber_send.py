@@ -108,6 +108,39 @@ _HEADER_X = (0.28, 0.7)
 _HEADER_TOP_DEFAULT = 0.06
 
 
+def _pane_left() -> float | None:
+    """Where the chat pane starts, as a fraction of the window; None where UIA isn't available."""
+    try:
+        pane = viber_ocr._chat_pane(backend.elements() or [])
+        if pane is None:
+            return None
+        width, _ = viber_ocr._win_size(backend)
+    except (NotImplementedError, AttributeError, viber_ocr.OCRError):
+        return None
+    return pane["rect"][0] / width if width else None
+
+
+def usual_layout(obs: list[dict], pane_left: float | None) -> list[dict]:
+    """`obs` with x (and w) as they'd be in the usual window, where the chat pane starts at 0.28.
+    The sidebar is a fixed pixel width, so in a maximized window it ends near 0.16: every x limit
+    in this module then cut off the chat's title (search_and_open said the wrong chat was open,
+    2026-12-25) and the message-search times. Sidebar and chat pane are each scaled to fit."""
+    usual = _HEADER_X[0]
+    if pane_left is None or not 0.02 < pane_left < 0.9 or abs(pane_left - usual) < 0.005:
+        return obs
+
+    def fit(x):
+        if x < pane_left:
+            return x * usual / pane_left
+        return usual + (x - pane_left) * (1 - usual) / (1 - pane_left)
+    return [{**o, "x": fit(o["x"]), "w": fit(o["x"] + o.get("w", 0)) - fit(o["x"])} for o in obs]
+
+
+def _observe(**region) -> list[dict]:
+    """backend.observe() in the usual layout: what every x limit below is measured in."""
+    return usual_layout(backend.observe(**region), _pane_left())
+
+
 def _header_band() -> tuple[float, float]:
     """Normalized (top, bottom) of the open chat's header band, from the chat pane's UIA rect
     (the window's title bar height varies); window fractions where UIA isn't available."""
@@ -136,7 +169,7 @@ def current_chat() -> dict:
     number when one shows (an unsaved number is the title itself)."""
     top, bottom = _header_band()
     try:
-        obs = backend.observe(region=_HEADER_REGION)
+        obs = _observe(region=_HEADER_REGION)
     except viber_ocr.OCRError as exc:
         raise SendError(f"Couldn't read the Viber window: {exc}") from exc
     # Icons right of the title OCR as junk ("00 0"); the title sits left of them, under the nav.
@@ -162,14 +195,14 @@ def require_open_chat(expect: str) -> dict:
         return {}
     info = current_chat()
     top, bottom = _header_band()
-    obs = backend.observe(region=_HEADER_REGION)
+    obs = _observe(region=_HEADER_REGION)
     if chat_confirmed(obs, expect, expect, bottom):
         return info
     # A contact with a Viber name shows "Last seen …" under the name, not the number; an unsaved
     # one's number is only in the "<Name> +63… is not in your contact list" banner under the
     # header. Read down to it only when a number didn't match (one more OCR, not on every send).
     if len(_digits(expect)) >= 7:
-        below = [o for o in backend.observe(region=_BANNER_REGION)
+        below = [o for o in _observe(region=_BANNER_REGION)
                  if o["x"] >= _HEADER_X[0] and top <= o["y"] < _BANNER_REGION[3]]
         if number_confirmed(below, expect):
             return info
@@ -213,7 +246,7 @@ def _chat_before_navigating(band: tuple[float, float]) -> frozenset | None:
     """The title key of the chat open now, before a navigation; None when it can't be read (an
     OCR failure, a blank capture): then nothing but strong proof may confirm the next chat."""
     try:
-        return header_title_key(backend.observe(region=_HEADER_REGION), band) or None
+        return header_title_key(_observe(region=_HEADER_REGION), band) or None
     except viber_ocr.OCRError:
         return None
 
@@ -270,7 +303,7 @@ def _wait_for_sendable_chat(number: str, name: str | None, timeout: float = 12.0
     last, changed = "", False
     while time.time() < deadline:
         try:
-            obs = backend.observe()
+            obs = _observe()
         except viber_ocr.OCRError:
             time.sleep(0.4)
             continue
@@ -437,7 +470,7 @@ def _ensure_panel_closed() -> None:
         return  # the send button is found by identity there: skip the OCR read
     for _ in range(2):
         try:
-            obs = backend.observe()
+            obs = _observe()
         except viber_ocr.OCRError:
             return
         if not _side_panel_open(obs):
@@ -624,7 +657,7 @@ def _await_results(name: str, timeout: float = 2.4):
 
     def check():
         state["reads"] += 1
-        obs = backend.observe(region=_RESULTS_REGION)
+        obs = _observe(region=_RESULTS_REGION)
         match = _find_result_row(name, obs)
         header = _results_header_visible(obs) or _no_results(obs)
         if match is None:
@@ -669,6 +702,32 @@ def _compose_text(b) -> str | None:
                  and e["class"].startswith("QQuickTextEdit")), "")
 
 
+def photo_open(obs: list[dict]) -> bool:
+    """Is Viber's full-size photo viewer covering the window? Its "Close" sits in the top right
+    corner, where nothing else shows text. (The chat behind it is still in the UI tree.)"""
+    return any(o["x"] > 0.85 and o["y"] < 0.1 and o["text"].strip().lower() == "close" for o in obs)
+
+
+def close_photo(b=None) -> bool:
+    """Close the photo viewer if it's open (True if it was). Left open, it takes what is typed
+    for the search box: "APG CLIENTS" went into its Remix box (2026-12-14 and 15), so the client
+    GC was made but its DONE reply never posted."""
+    b = backend if b is None else b
+
+    def shown():
+        try:
+            return photo_open(b.observe(region=_HEADER_REGION))
+        except (NotImplementedError, AttributeError, viber_ocr.OCRError):
+            return False
+    if not shown():
+        return False
+    b.press_key("escape")
+    if not _poll(lambda: not shown(), timeout=2.0, first=0.3):
+        raise SendError("A photo is open full-size in Viber and didn't close. Nothing was sent; "
+                        "close it (close_viewer) and try again.")
+    return True
+
+
 def type_search_query(query: str, b=None, settle: bool = True) -> None:
     """Put `query` in Viber's search box (replacing what's there) and make sure none of it went
     into the open chat's message box. A click that misses the search box leaves the keyboard
@@ -678,6 +737,7 @@ def type_search_query(query: str, b=None, settle: bool = True) -> None:
     `b` is the backend (default: this module's); `settle` adds the fixed pauses macOS needed."""
     b = backend if b is None else b
     pause = settle and not getattr(b, "input_confirmed", False)
+    close_photo(b)
     before = _compose_text(b)
     b.click_search()
     if pause:
@@ -784,12 +844,12 @@ def search_messages(query: str, pages: int = 2) -> dict:
     try:
         backend.click_at(*mid(tabs[1]))
         # The result rows take a moment to render (an empty list is also an answer).
-        _poll(lambda: message_search_rows(backend.observe(region=_RESULTS_REGION)),
+        _poll(lambda: message_search_rows(_observe(region=_RESULTS_REGION)),
               timeout=2.0, first=0.4)
         backend.scroll("chats", 50)  # the list keeps its old scroll position — start at the top
         time.sleep(0.5)
         for page in range(max(1, pages)):
-            for r in message_search_rows(backend.observe(region=_RESULTS_REGION)):
+            for r in message_search_rows(_observe(region=_RESULTS_REGION)):
                 key = (r["chat"], r["time"], r["preview"])
                 if key not in seen:
                     seen.add(key)
@@ -806,9 +866,9 @@ def search_messages(query: str, pages: int = 2) -> dict:
 
 def _header_matches(name: str) -> bool:
     """Is the open chat's header title `name` (allowing truncation and OCR look-alikes)?"""
-    for o in backend.observe(region=_HEADER_REGION):
+    for o in _observe(region=_HEADER_REGION):
         # A title with no line under it (My Notes) is centred lower: y 0.125 on macOS.
-        if 0.3 <= o["x"] < 0.6 and o["y"] < 0.15 and _title_is(o["text"], name):
+        if _HEADER_X[0] <= o["x"] < 0.6 and o["y"] < 0.15 and _title_is(o["text"], name):
             return True
     return False
 

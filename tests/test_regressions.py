@@ -2106,7 +2106,8 @@ def test_search_messages_polls_for_the_tabs_and_reads_the_results_column(monkeyp
     assert out["count"] == 1 and out["results"][0]["chat"] == "APG CLIENTS"
     assert fake.typed == ["Kindly"] and fake.clicks == [(65, 75), (25, 75)]  # messages tab, then back
     assert fake.scrolls == [("chats", 50)]
-    assert all(r == viber_send._RESULTS_REGION for r in fake.regions)
+    assert fake.regions[0] == viber_send._HEADER_REGION  # is a photo open full-size?
+    assert all(r == viber_send._RESULTS_REGION for r in fake.regions[1:])
     assert sum(slept) < 2.0  # was 1.2 + 1.5 + 0.8 fixed
 
 
@@ -3812,3 +3813,142 @@ def test_tick_participant_falls_back_to_the_display_name(monkeypatch):
     _use(monkeypatch, fake, fast_clock=True)
     viber_ui._tick_participant("+639275555803")
     assert fake.counter == 1 and fake.search_text == "Sir Mark/Sean"
+
+
+# ------------------------------------------------------- a maximized window (live, 2026-12-25)
+# Read off the live app: 1936 px wide, sidebar 308 px, so the chat pane starts at 0.159 (not the
+# usual 0.28). current_chat said no chat was open and search_and_open refused the right one.
+
+WIDE_W, WIDE_H = 1936, 1096
+
+
+class MaximizedBackend:
+    def __init__(self, title="APR LISTING ONLY", photo=False):
+        self.title, self.photo, self.keys, self.typed = title, photo, [], []
+
+    def window_size(self): return WIDE_W, WIDE_H
+
+    def elements(self):
+        return [_ui("Pane", "SplitView", [308, 32, 1928, 1088]),
+                _ui("Pane", "StackView", [308, 71, 1928, 1088])]
+
+    def observe(self, region=None):
+        if self.photo:
+            return [_obs("Max Alpha", 0.041, 0.051), _obs("Close", 0.966, 0.051, 0.018)]
+        return [_obs("APR LISTING ONLY", 0.047, 0.046), _obs("Viber Out", 0.892, 0.041),
+                _obs(self.title, 0.198, 0.082), _obs("35 participants", 0.198, 0.105, 0.047),
+                _obs("8:42 AM", 0.527, 0.158, 0.022)]
+
+    def click_search(self): pass
+    def select_all(self): pass
+    def delete(self): pass
+    def type_text(self, text): self.typed.append(text)
+
+    def press_key(self, key, repeat=1):
+        self.keys.append(key)
+        self.photo = self.photo and key != "escape"
+
+
+def test_the_open_chat_is_read_in_a_maximized_window(monkeypatch):
+    import viber_send
+    monkeypatch.setattr(viber_send, "backend", MaximizedBackend())
+    info = viber_send.current_chat()
+    assert (info["title"], info["participants"]) == ("APR LISTING ONLY", 35)
+    assert viber_send._header_matches("APR LISTING ONLY")
+    assert viber_send.require_open_chat("APR LISTING ONLY")["is_group"]
+    assert viber_send._chat_before_navigating(viber_send._header_band())
+
+
+def test_a_maximized_window_still_refuses_another_chat(monkeypatch):
+    # The search box holds the name being looked for; only the chat's own header may confirm it.
+    import pytest
+    import viber_send
+    monkeypatch.setattr(viber_send, "backend", MaximizedBackend(title="Hazel- Franchise"))
+    assert not viber_send._header_matches("APR LISTING ONLY")
+    with pytest.raises(viber_send.SendError, match="Hazel- Franchise"):
+        viber_send.require_open_chat("APR LISTING ONLY")
+
+
+def test_usual_layout_keeps_each_side_on_its_side():
+    from viber_send import message_search_rows, usual_layout
+    wide = [_obs("APG CLIENTS", 0.041, 0.2), _obs("Wednesday", 0.123, 0.2, 0.027),
+            _obs("Me: hello", 0.041, 0.23), _obs("chat text", 0.198, 0.2)]
+    out = usual_layout(wide, 308 / WIDE_W)
+    assert all(o["x"] + o["w"] <= 0.2801 for o in out[:2]) and out[3]["x"] > 0.28
+    assert [r["chat"] for r in message_search_rows(out)] == ["APG CLIENTS"]
+    assert not message_search_rows(wide)  # what a maximized window gave before
+    assert usual_layout(wide, None) is wide and usual_layout(wide, 0.28) is wide
+    far = usual_layout([_obs("APR LISTING ONLY", (308 + 76) / 3440, 0.08)], 308 / 3440)
+    assert 0.28 <= far[0]["x"] < 0.6  # an ultrawide screen
+
+
+# ------------------------------- a listing photo left open by the mention check (2026-12-14, 15)
+
+def test_an_open_photo_is_closed_before_anything_is_typed(monkeypatch):
+    import viber_send
+    fake = MaximizedBackend(photo=True)
+    monkeypatch.setattr(viber_send, "backend", fake)
+    monkeypatch.setattr(viber_send.time, "sleep", lambda s: None)
+    viber_send.type_search_query("APG CLIENTS")
+    assert fake.keys == ["escape"] and fake.typed == ["APG CLIENTS"] and not fake.photo
+    viber_send.type_search_query("APG CLIENTS")
+    assert fake.keys == ["escape"]  # no spare Escape when no photo is open
+
+
+def test_a_photo_that_stays_open_stops_the_search(monkeypatch):
+    import pytest
+    import viber_send
+    fake = MaximizedBackend(photo=True)
+    fake.press_key = lambda key, repeat=1: None
+    monkeypatch.setattr(viber_send, "backend", fake)
+    _use(monkeypatch, fake, fast_clock=True)
+    with pytest.raises(viber_send.SendError, match="photo is open"):
+        viber_send.type_search_query("APG CLIENTS")
+    assert fake.typed == []
+
+
+class MovingFeedBackend:
+    """A GC right after the greeting: the feed moves up for `moving` reads, photos above it."""
+    def __init__(self, moving=2, bubble=True):
+        self.reads, self.moving, self.bubble, self.clicked = 0, moving, bubble, []
+
+    def screenshot(self): return _Img()
+
+    def y(self): return 0.8 - 0.1 * min(self.reads, self.moving)
+
+    def elements(self):
+        els = [_ui("Pane", "SplitView", [308, 0, 1100, 967]), _ui("Pane", "StackView", [308, 0, 1100, 967]),
+               _ui("Button", "RemixImageButton", [500, 300, 760, 330], parent=1)]
+        if self.bubble:
+            top = self.y() * 967
+            els.append(_ui("Edit", "TextEditItem", [600, top - 5, 900, top + 25], parent=1, text="Hello @Ana"))
+        return els
+
+    def observe(self, region=None):
+        self.reads += 1
+        lines = [_obs("Hello @Ana", 0.6, self.y(), 0.1)]
+        return lines + ([_obs("+639171234567", 0.35, 0.05)] if self.clicked else [])
+
+    def click_at(self, x, y, button="left", double=False): self.clicked.append((x, y))
+    def press_key(self, key, repeat=1): pass
+
+
+def test_the_mention_is_clicked_only_once_the_feed_stands_still(monkeypatch):
+    import viber_send
+    import viber_ui
+    fake = MovingFeedBackend()
+    monkeypatch.setattr(viber_send, "backend", fake)
+    _use(monkeypatch, fake)
+    assert viber_ui.mention_opens_number("Ana", "+639171234567") is True
+    (_, y), = fake.clicked
+    assert abs(y - (0.6 + 0.01) * 967) < 2  # where it came to rest, not where it was first seen
+
+
+def test_the_mention_check_never_clicks_outside_our_own_text(monkeypatch):
+    import viber_send
+    import viber_ui
+    fake = MovingFeedBackend(bubble=False)  # the line is over a photo
+    monkeypatch.setattr(viber_send, "backend", fake)
+    _use(monkeypatch, fake)
+    assert viber_ui.mention_opens_number("Ana", "+639171234567") is None
+    assert fake.clicked == []

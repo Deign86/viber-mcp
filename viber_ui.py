@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 from backends import OCRError, get_backend
-from viber_send import _poll, own_message_texts, require_open_chat, sent_confirmed
+from viber_send import _poll, close_photo, own_message_texts, require_open_chat, sent_confirmed
 
 # Screenshots wider/taller than this are downscaled (vision models downscale anyway);
 # coordinates are converted back with `_scale`.
@@ -1556,20 +1556,49 @@ def mention_opens_number(display_name: str, number: str) -> bool | None:
         return any(digits in "".join(ch for ch in o["text"].translate(_DIGIT_FOLD) if ch.isdigit())
                    for o in obs)
 
-    obs = [o for o in _ocr_px() if o["x"] > o.get("SB", o["W"] * 0.28)]
-    lines = [o for o in obs if "@" in o["text"] and want in _norm(o["text"])]
-    if not lines:
+    b = _backend()
+
+    def newest():
+        """(the newest line showing the mention, all chat lines) as on screen now."""
+        obs = [o for o in _ocr_px() if o["x"] > o.get("SB", o["W"] * 0.28)]
+        lines = [o for o in obs if "@" in o["text"] and want in _norm(o["text"])]
+        return max(lines, key=lambda o: o["y"], default=None), obs
+
+    # The feed is still moving up after a send (and photos above it still load), so the line's
+    # place counts only once two reads agree: a click where it used to be opened a listing photo.
+    line, obs = newest()
+    for _ in range(6):
+        was = line
+        line, obs = newest()
+        if line is None or (was is not None and abs(line["y"] - was["y"]) <= 3):
+            break
+    else:
+        return None  # never settled
+    if line is None:
         return None
-    line = max(lines, key=lambda o: o["y"])  # newest
     before = shows_number(obs)
     t = line["text"]
     at = t.index("@")
     # Click the middle of the "@name" token, estimating its x from its share of the line.
     frac = (at + (len(display_name) + 1) / 2) / max(1, len(t))
-    b = _backend()
-    b.click_at(line["x"] + line["w"] * min(frac, 0.95), line["y"] + line["h"] / 2)
+    x, y = line["x"] + line["w"] * min(frac, 0.95), line["y"] + line["h"] / 2
+    if not _on_own_text(b, x, y):
+        return None
+    b.click_at(x, y)
     after = bool(_poll(lambda: shows_number(_ocr_px()), timeout=2.0, first=0.3, interval=0.2))
+    if not after and close_photo(b):
+        return None  # hit a photo after all: says nothing about the mention
     return None if before else after  # already on screen before the click: inconclusive
+
+
+def _on_own_text(b, x: float, y: float) -> bool:
+    """Is (x, y) on one of our own text bubbles? True as well where the UI tree has no messages."""
+    try:
+        messages = _messages(b.elements())
+    except UIError:
+        return True
+    return any(m["kind"] == "text" and m["mine"] and m["rect"][0] - 8 <= x <= m["rect"][2] + 8
+               and m["rect"][1] - 8 <= y <= m["rect"][3] + 8 for m in messages) or not messages
 
 
 def mention(display_name: str, greeting: str = "Hello", number: str = "", after: str = "") -> dict:

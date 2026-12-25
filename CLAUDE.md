@@ -320,6 +320,12 @@ Windows and macOS constraints learned the hard way (window choice, focus stealin
   headers, phone numbers, and action rows.
 - **`MacBackend._onscreen_window` ignores the tiny menu-bar window** (>200px filter) so captures
   aren't blank.
+- **The sidebar is a fixed pixel width, so x fractions depend on the window's size**: the chat pane
+  starts at 0.28 of a 1100 px window but 0.16 of a maximized one. `viber_send` reads the screen only
+  through `_observe()`, which rescales x to the 0.28 layout (`usual_layout`) its limits are written
+  for; `viber_ui` compares pixels with `SB`. Never compare a raw `backend.observe()` x with a fraction.
+- **A photo open full-size takes what's typed** while the UI tree still lists the chat behind it.
+  `close_photo` (its "Close", top right, by OCR) runs before every search.
 - **OCR interleaves the sidebar and the open conversation.** Use x-position filtering
   (`read_chat_list` keeps x<0.30) or headers to disambiguate; OCR also garbles small/emoji text.
 

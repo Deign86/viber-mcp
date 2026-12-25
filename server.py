@@ -493,9 +493,9 @@ def create_client_gc(template_n: int, gc_name: str = "", listing_folder_id: str 
 
     Open the templates chat first and pass the template's n from list_messages. dry_run=True
     returns the plan (GC name, members, client number, client message, listing, DONE reply);
-    dry_run=False runs it: create group → client's template → listing (one "click the link"
-    message with the property's website link) → "Hello @client" → quote-reply "DONE-<GC NAME>" to the template. Show the plan and
-    get the staff member's yes before dry_run=False.
+    dry_run=False runs it: create group → client's template → listing (Drive text +
+    photos, no website link) → "Hello @client" → quote-reply "DONE-<GC NAME>" to the template.
+    Use the plan first only when something in the template is uncertain.
 
     Args:
         template_n: the template message's n (from list_messages in the templates chat).
