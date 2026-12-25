@@ -132,7 +132,9 @@ Then add the server to your client, pointing at the project's own Python:
 
 This is meant to be used by admin staff, so the operating rules ship **inside the server**
 ([`guidelines.md`](guidelines.md)): every MCP client that connects gets them automatically as
-server instructions, with no separate skill to install. Claude works **autonomously**: it
+server instructions, with no separate skill to install. Some apps cut instructions short (Claude Code
+keeps the first 4,096 characters by default), so the top of the file holds the rules that matter most and
+the `get_rules` tool gives Claude any section on request. Claude works **autonomously**: it
 does what's asked end to end and only stops to ask when something fails loudly (an error, a number
 not on Viber, an ambiguous chat or listing, an uncertain GC name). The rules also cover:
 

@@ -13,6 +13,7 @@ if __name__ == "__main__":
     viber_update.update_and_restart()
 
 import functools  # noqa: E402
+import re  # noqa: E402
 import threading  # noqa: E402
 from pathlib import Path  # noqa: E402
 
@@ -29,6 +30,23 @@ import viber_ui  # noqa: E402
 
 # The staff operating rules ship with the server: MCP clients add them to Claude's context.
 GUIDELINES = Path(__file__).with_name("guidelines.md").read_text(encoding="utf-8")
+
+# Clients may cut server instructions short (Claude Code keeps the first 4,096 characters by
+# default), so the top of guidelines.md holds the rules that matter most and get_rules serves
+# the rest by topic. topic -> the start of its "## " heading.
+RULE_TOPICS = {
+    "ground": "Ground rules", "stop": "When to stop", "listings": "Property listings",
+    "posting": "Posting new listings", "gc": "Client group chats", "background": "Background operation",
+    "tools": "How to work", "replies": "Replies, locations", "oculars": "Ocular forms",
+    "owners": "Owners and follow-ups", "crm": "CRM", "reliability": "Reliability notes",
+}
+
+
+def rules_for(topic: str) -> str:
+    """The guidelines.md section for a RULE_TOPICS key, heading included."""
+    heading = RULE_TOPICS[topic]
+    return next(s for s in re.split(r"(?m)^(?=## )", GUIDELINES) if s.startswith(f"## {heading}")).strip()
+
 
 # As the Claude Desktop extension, still being behind (it couldn't update itself) adds a line
 # telling Claude to pass the download link on.
@@ -797,6 +815,27 @@ def restart_viber() -> dict:
 
 
 @mcp.tool()
+def get_rules(topic: str = "") -> dict:
+    """The company's operating rules for working on Viber. Call this BEFORE messaging a client or
+    owner, sending a listing, making a client GC, posting a form or updating the CRM: the server
+    instructions may have been cut short or not shown to you.
+
+    Args:
+        topic: "listings" (offering one to a client), "posting" (new listings to the GC and Drive),
+            "gc" (client groups and inquiry templates), "replies" (tone, length, locations,
+            bumping), "oculars", "owners", "crm", "tools" (which tool for what), "ground", "stop"
+            (when to ask), "background", "reliability"; several separated by commas. Empty = the
+            must-know summary.
+    """
+    wanted = [t.strip().lower() for t in topic.split(",") if t.strip()]
+    unknown = [t for t in wanted if t not in RULE_TOPICS]
+    if unknown:
+        return {"error": f"No such topic: {', '.join(unknown)}", "topics": list(RULE_TOPICS)}
+    summary = GUIDELINES.split("\n## ", 1)[0].strip()
+    return {"rules": "\n\n".join(rules_for(t) for t in wanted) or summary, "topics": list(RULE_TOPICS)}
+
+
+@mcp.tool()
 def check_for_update() -> dict:
     """Is a newer Viber MCP (the Claude Desktop extension) out? Asks GitHub for the latest
     release. Returns installed, latest, update_available, auto_update and `how` to get it: with
@@ -850,10 +889,10 @@ def property_details(chat: str, property: str) -> str:
             "(what the space is for). If the line of business isn't known, ask the client in one short "
             f"line and stop there. Then find_listings for '{property}' (if several match, ask me "
             "which), read it with get_listing and look at its photos with view_listing_photos to check "
-            "it fits their business. If the owner hasn't confirmed availability yet, follow the "
-            "guidelines (short teaser, ask the owner, record_availability with the answer) instead of "
-            "sending. Once confirmed, send_listing for that folder_id with expect_chat set to the "
-            "chat name (the Drive text + photos; it refuses if another chat took over). Do not add "
+            "it fits their business. Then send_listing for that folder_id with expect_chat set to the "
+            "chat name (the Drive text + photos; it refuses if another chat took over): the full "
+            "listing, with no teaser or intro line before it. Then check with the owner that it's "
+            "still available (record_availability with the answer), without telling the client. Do not add "
             "the realty website link unless the client asks for more options (then "
             "send_listing_link). Never send, quote or summarize the internal part of the doc. "
             "Report what was sent and whether it was verified.")

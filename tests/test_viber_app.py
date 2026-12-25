@@ -232,7 +232,7 @@ def test_status_never_starts_viber(monkeypatch, clock):
 DRIVE_ONLY = {"list_contacts", "drive_sign_in", "find_listings", "get_listing",
               "view_listing_photos", "add_listing_to_drive", "drive_upload_files",
               "update_listing_doc", "record_availability", "move_listing_to_sold", "drive_search",
-              "drive_download", "clear_downloads", "check_setup", "check_for_update",
+              "drive_download", "clear_downloads", "check_setup", "check_for_update", "get_rules",
               "start_viber", "quit_viber", "restart_viber"}
 
 

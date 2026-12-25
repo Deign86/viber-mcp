@@ -111,3 +111,55 @@ def test_fb_name_kept_in_gc_template_and_internal_lines_dropped():
 def test_viber_label_still_the_number_not_a_name():
     f = logic.parse_template("Viber: 09202602424\nFacebook name: Ana Cruz")
     assert f["viber"] == "09202602424" and f["name"] == "Ana Cruz"
+
+
+# ------------------------------------------ "Listing: <Drive folder link>" (format since 2026-12-23)
+
+LINKED = ("🏢 Company Name: ~\n👤 Name: Ana Cruz\n🏗️ Type of Property: Warehouse\n📐 Preferred SQM: ~\n"
+          "💰 Preferred Budget: ~\n📍 Preferred Location: Marikina\n📱Viber: 09171234567\n\n"
+          "Listing: https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOp?usp=sharing\n\nDeign")
+FOLDERS = [{"folder_id": "1AbCdEfGhIjKlMnOp", "name": "Marikina, 800 Concepcion", "category": "WAREHOUSE"},
+           {"folder_id": "1SoldSoldSoldSold", "name": "Marikina, 500 Tumana", "category": "SOLD"}]
+
+
+def test_listing_link_gives_the_folder_id():
+    assert logic.listing_link_id(LINKED) == "1AbCdEfGhIjKlMnOp"
+    on_next_line = LINKED.replace("Listing: https", "Listing:\n\nhttps").replace("/drive/folders", "/drive/u/1/folders")
+    assert logic.listing_link_id(on_next_line) == "1AbCdEfGhIjKlMnOp"
+
+
+def test_a_drive_link_outside_the_listing_section_is_not_the_listing():
+    text = "Requirements: https://drive.google.com/drive/folders/1OtherOtherOther\n" + LINKED.split("\n\n")[0]
+    assert logic.listing_link_id(text) == ""
+    assert logic.listing_link_id(LINKED.replace("https://drive.google.com/drive/folders/", "https://example.com/")) == ""
+
+
+def test_the_link_never_reaches_the_client():
+    assert "drive.google" not in logic.client_message(LINKED) and "Deign" not in logic.client_message(LINKED)
+
+
+def test_linked_listing_must_be_ours_and_not_sold():
+    assert logic.choose_linked_listing("1AbCdEfGhIjKlMnOp", FOLDERS)["listing"]["name"] == "Marikina, 800 Concepcion"
+    sold = logic.choose_linked_listing("1SoldSoldSoldSold", FOLDERS)
+    assert sold["listing"] is None and "SOLD" in sold["problem"]
+    unknown = logic.choose_linked_listing("1NotOneOfOurs", FOLDERS)
+    assert unknown["listing"] is None and unknown["problem"]
+
+
+def test_gc_plan_uses_the_linked_listing(monkeypatch):
+    # Before: the link was dropped as a bare URL and the GC was planned without a listing.
+    import viber_drive
+    import viber_gc
+    import viber_send
+    import viber_ui
+
+    monkeypatch.setattr(viber_gc, "_config", lambda: {"members": ["Max Alpha"], "self": "", "templates_chat": "APG CLIENTS"})
+    monkeypatch.setattr(viber_drive, "_property_folders", lambda: [dict(f) for f in FOLDERS])
+    monkeypatch.setattr(viber_drive, "website_url", lambda folder_id: "")
+    monkeypatch.setattr(viber_ui, "_backend", lambda: type("B", (), {"elements": lambda self: []})())
+    monkeypatch.setattr(viber_ui, "_messages", lambda els: [])
+    monkeypatch.setattr(viber_gc, "gc_exists", lambda name: (False, False))
+    monkeypatch.setattr(viber_send, "search_and_open", lambda chat: {})
+    plan = viber_gc.plan_client_gc(1, template_text=LINKED)
+    assert plan["listing"]["folder_id"] == "1AbCdEfGhIjKlMnOp" and not plan["listing_note"]
+    assert plan["gc_name"] == "ANA-WH-(800SQM, MARIKINA)" and plan["ready"], plan["problems"]

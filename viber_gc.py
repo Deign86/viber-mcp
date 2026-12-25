@@ -138,6 +138,13 @@ def plan_client_gc(template_n: int, gc_name: str = "", listing_folder_id: str = 
     listing_note = ""
     if listing_folder_id:
         listing = {"folder_id": listing_folder_id}
+    elif link_id := logic.listing_link_id(text):
+        # "Listing: <Drive folder link>" (the format since 2026-12-23). The link was dropped as a
+        # bare URL, so the GC was made with no listing. It is exact, so it wins over a name.
+        pick = logic.choose_linked_listing(link_id, viber_drive._property_folders())
+        listing = pick["listing"]
+        if pick["problem"]:
+            problems.append(pick["problem"])
     elif fields.get("listing"):
         query = fields["listing"].splitlines()[0].lstrip("*").strip()
         pick = logic.choose_listing(query, viber_drive.find_listings(query)["listings"])

@@ -71,6 +71,24 @@ def _label_of(line: str):
     return None
 
 
+_DRIVE_FOLDER = re.compile(r"https?://drive\.google\.com/(?:drive/(?:u/\d+/)?(?:mobile/)?folders/|open\?id=)([\w-]{10,})", re.I)
+
+
+def listing_link_id(text: str) -> str:
+    """The Drive folder id in a template's Listing section ("Listing: <folder link>", the format
+    for new inquiries since 2026-12-23), or "". A link outside that section is never used."""
+    in_listing = False
+    for line in clean(text).split("\n"):
+        label = _label_of(line)
+        if label:
+            in_listing = label[0] == "listing"
+        if in_listing:
+            m = _DRIVE_FOLDER.search(line)
+            if m:
+                return m.group(1)
+    return ""
+
+
 def parse_template(text: str) -> dict:
     fields = {k: "" for k, _ in _LABELS}
     in_listing = False
@@ -376,6 +394,21 @@ def choose_listing(query: str, listings: list[dict]) -> dict:
         return {"listing": active[0], "candidates": active, "problem": None}
     return {"listing": None, "candidates": active,
             "problem": f"Listing '{query}' matched {len(active)} active folders — pass listing_folder_id."}
+
+
+def choose_linked_listing(folder_id: str, folders: list[dict]) -> dict:
+    """Pick the listing folder a template links to: same shape as choose_listing. The link must be
+    one of our listing folders and not in SOLD."""
+    pick = next((f for f in folders if f["folder_id"] == folder_id), None)
+    if pick is None:
+        return {"listing": None, "candidates": [],
+                "problem": "The template's Listing link isn't one of our listing folders in Drive — "
+                           "pass listing_folder_id."}
+    if "SOLD" in pick.get("category", "").upper():
+        return {"listing": None, "candidates": [],
+                "problem": f"The linked listing '{pick['name']}' is in SOLD — pass another "
+                           "listing_folder_id, or \"none\"."}
+    return {"listing": pick, "candidates": [pick], "problem": None}
 
 
 DEFAULT_INTRO = ("Hello po {name}! Our admin will be creating a Viber group chat for you shortly, "

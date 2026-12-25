@@ -438,6 +438,9 @@ Status:
 
 - `guidelines.md` is the staff operating rulebook; `server.py` serves it as MCP server
   `instructions`, so every client gets it automatically. Change rules there, not in tool docs.
+  Claude Code cuts instructions at 4,096 characters by default, so the part above the first `## ` must
+  stay under that and hold the most-missed rules; `get_rules` serves the sections (`RULE_TOPICS`:
+  a renamed or new heading needs its entry there).
 - MCP prompts (`inbox_triage`, `draft_reply`, `unsend`, `property_details`, `client_gc`) are the
   slash-command workflows.
 - Client GCs: `viber_gc_logic.py` (pure: template parsing, client-field whitelist, naming rules,
