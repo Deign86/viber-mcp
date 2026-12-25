@@ -76,3 +76,38 @@ def test_other_label_variants():
     fields = logic.parse_template(text)
     assert logic.gc_name(fields)["gc_name"] == "BEA-OS-(120SQM, ORTIGAS)"
     assert logic.viber_e164(fields["viber"]) == "+639181112222"
+
+
+# Dec 21, 2026: an intern template named the client only as "FB NAME: Lim Subrio"; the intro
+# greeted "Hello po Fb!" and the name line was dropped from the GC template, so the template got
+# reposted with "👤 Name:" — which staff don't want (the original must stay as posted).
+INTERN_FB_NAME = """🏢 Company: ~
+🏗️ Type of Property: Warehouse
+📐 Preferred SQM: 200 - 500 sqm
+💰 Preferred Budget: ~
+📍 Preferred Location: Cavite
+📱 Viber: \u206809202602424\u2069
+FB NAME: Lim Subrio
+
+listing: \u2068https://docs.google.com/document/d/1C_II82MZIeNegJAjX42y9vJOV4UQX4XhfHJGu0jnRHw/edit?usp=sharing\u2069
+
+INTERN: CLAIRE"""
+
+
+def test_fb_name_label_is_the_client_name():
+    f = logic.infer_fields(INTERN_FB_NAME, logic.parse_template(INTERN_FB_NAME))
+    assert f["name"] == "Lim Subrio"
+    assert logic.intro_message(f).startswith("Hello po Lim!")
+    assert logic.gc_name(f)["parts"]["name"] == "LIM"
+
+
+def test_fb_name_kept_in_gc_template_and_internal_lines_dropped():
+    msg = logic.client_message(INTERN_FB_NAME)
+    assert "FB NAME: Lim Subrio" in msg
+    assert "docs.google.com" not in msg and "INTERN" not in msg
+    assert msg.splitlines()[0] == "🏢 Company: ~"
+
+
+def test_viber_label_still_the_number_not_a_name():
+    f = logic.parse_template("Viber: 09202602424\nFacebook name: Ana Cruz")
+    assert f["viber"] == "09202602424" and f["name"] == "Ana Cruz"
