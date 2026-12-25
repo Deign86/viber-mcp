@@ -197,7 +197,8 @@ Data flow for a send: resolve recipient → `backend.open_url("viber://chat?numb
 
 ## Porting to another OS
 
-Read `docs/PORTING.md` before changing `backends/` for a new OS or adding a backend.
+**Read `docs/PORTING.md` before changing anything in `backends/`**, not only for a new OS: it holds the
+Windows and macOS constraints learned the hard way (window choice, focus stealing, posted input, OCR speed).
 
 ## Critical, non-obvious constraints (most bugs here come from violating these)
 
