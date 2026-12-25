@@ -950,7 +950,7 @@ class MacBackend(Backend):
     def click_result(self, norm_y: float) -> None:
         """Click the left-column row whose text top is at normalized window height `norm_y`."""
         _, _, w, h = self._wframe()
-        self.click_at(w * 0.15, h * norm_y + 8)
+        self.click_at(min(w * 0.15, 160), h * norm_y + 8)  # the list is a fixed width
 
     def click_panel_close(self) -> None:
         pass  # side panels don't matter: the send button is found by identity, not position

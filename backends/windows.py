@@ -808,7 +808,8 @@ class WindowsBackend(Backend):
         """Click the left-column row whose text top is at normalized window height `norm_y`."""
         self._target_node = None  # opening a chat rebuilds the page
         l, t, r, b = win32gui.GetWindowRect(self._hwnd())
-        self._post_click(l + (r - l) * 0.15, t + (b - t) * norm_y + 8)
+        # The list is a fixed pixel width: 15% of a very wide window is already in the chat.
+        self._post_click(l + min((r - l) * 0.15, 160), t + (b - t) * norm_y + 8)
 
     def click_panel_close(self) -> None:
         pass  # side panels don't matter: the send button is found by identity, not position
