@@ -317,6 +317,12 @@ each GC created and each template skipped or failed (with the reason).
 - **Virtual office inquiries** go to the "Virtual Office Inquiries" chat, not APG CLIENTS
   (2026-12-09): Company Name, Name, `Type of Property: Virtual Office`, Viber, `Gc Name:
   NAME-VIRTUALOFFICE`, then `Deign`. Quote-reply `DONE-NAME-VIRTUALOFFICE` once the GC is made.
+  - **No Viber number** (2026-12-26): don't post the inquiry yet. Ask the client for their Viber
+    number by email first; once they send it, post the inquiry and make the GC.
+  - **Package details** (2026-12-26): take them from the newest virtual office listing in Drive.
+    `find_listings` doesn't return it: use `drive_search("virtual office")`, pick the folder with the
+    highest version, then `get_listing` with its id. Backread the GC first; don't repeat what a
+    colleague already sent.
 - **No client name** ("Name: Not provided"): the GC is named after the company
   (`TPEHCARE-WH-(270SQM, QC)`); the tools do this automatically.
 - **Foreign numbers** (+81, +60, …) are fine when written with their country code.
