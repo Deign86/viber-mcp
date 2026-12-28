@@ -51,5 +51,5 @@ def broken(text: str, chat: str = "", staff_numbers: tuple[str, ...] | list[str]
             continue
         if any(_last10(n) not in allowed for n in _PH_MOBILE.findall(line)):
             return ("This has a phone number that isn't the company's or a colleague's. Clients never get an "
-                    "owner's or caretaker's contact: use the company line, 0927 555 5803.")
+                    "owner's or caretaker's contact: use the company line for calls, 0921 217 4555.")
     return ""
