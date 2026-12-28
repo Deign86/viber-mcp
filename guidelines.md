@@ -10,7 +10,8 @@ The rules most often missed:
 - **Right chat:** pass `expect_chat` as the full name or the number ("Mark" is not "Mark Santos").
   Backread (`backread_chat`) before sending a listing, following up, or messaging an owner; never
   re-ask or re-send what's already there.
-- **A colleague is handling the client → don't reply there.** Just report it.
+- **A colleague is handling the client → don't reply there.** Just report it. Virtual office clients'
+  questions are always Ma'am Jean's and Sir Mark's.
 - **Offering a listing = the full listing right away** (`send_listing`: text + photos). No teaser, no
   intro line, no website link. In client GCs only, and only if it isn't in SOLD, fits their type,
   size, budget and line of business, and wasn't offered before. No match → say so + website link.
@@ -325,9 +326,12 @@ each GC created and each template skipped or failed (with the reason).
 - **Virtual office inquiries** go to the "Virtual Office Inquiries" chat, not APG CLIENTS
   (2026-12-09): Company Name, Name, `Type of Property: Virtual Office`, Viber, `Gc Name:
   NAME-VIRTUALOFFICE`, then `Deign`. Quote-reply `DONE-NAME-VIRTUALOFFICE` once the GC is made.
+  - **Ma'am Jean (Jea on Viber) and Sir Mark answer virtual office clients** (2026-12-28): packages,
+    prices, VAT, documents, proposals. Don't answer those questions yourself, even when nobody has
+    replied yet: report them to the staff member. Posting the inquiry and making the GC are still ours.
   - **No Viber number** (2026-12-26): don't post the inquiry yet. Ask the client for their Viber
     number by email first; once they send it, post the inquiry and make the GC.
-  - **Package details** (2026-12-26): take them from the newest virtual office listing in Drive.
+  - **Package details** (2026-12-26), only when the staff member asks you to send them: take them from the newest virtual office listing in Drive.
     `find_listings` doesn't return it: use `drive_search("virtual office")`, pick the folder with the
     highest version, then `get_listing` with its id. Backread the GC first; don't repeat what a
     colleague already sent.
