@@ -366,7 +366,8 @@ Windows and macOS constraints learned the hard way (window choice, focus stealin
   tested) + `viber_gc.py` (plan/run) + `viber_ui.create_group_from_chat` / `mention`.
   **GCs are built from the client's 1:1 chat** (staff: "the most reliable route"): the intro
   message is always sent first, then header `AddParticipantsButton` → the side-panel picker (client
-  pre-ticked) → tick the staff → `Save` → rename via the info panel's ✎. The old New group screen
+  pre-ticked) → tick the staff (by number only: `logic.gc_members` resolves gc_members.json entries to
+  numbers, `_locate_row` accepts only the row showing the number; Viber names change) → `Save` → rename via the info panel's ✎. The old New group screen
   flow (`create_group`, `number_on_viber`) failed with "GC NOT CREATED — name missing" and was
   removed; `find_number_row` / `select_circle_point` / `privacy_blocked_from_dialog` stay (used by
   the picker and the privacy check). Guards: `is_one_to_one_with` (banner/header number, not "N participants" —
@@ -375,6 +376,8 @@ Windows and macOS constraints learned the hard way (window choice, focus stealin
   it via `viber_ui.existing_group_with` BEFORE the intro, and `create_group_from_chat` again after); picker search text that lands
   in the message box is backspaced. Side-panel ← must be INSIDE the panel (`side_panel_back_point`)
   — the chat pane's own ← next to it jumps to the previous chat.
+  The info panel's main page is recognised by its `MainPageButton` rows (`on_info_main_page`), not
+  by the ✎: an unsaved number's page has photo + add contact + star there and no ✎.
   The pickers and the mention list aren't in the UIA tree — rows are found by OCR; OCR confuses
   I/l/1 and O/0, so names are compared after folding those (`_norm`, `viber_send._ocr_fold`).
   **Sponsored ad:** while Viber's ad box shows (bottom of the chat list), Qt's UIA tree can loop and

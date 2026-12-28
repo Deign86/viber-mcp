@@ -1,9 +1,9 @@
 {
   "self": "Your Viber display name (skipped: the creator is in the group automatically)",
   "members": [
-    "Staff Member One",
-    "Staff Member Two",
-    "Company Account"
+    {"name": "Staff Member One", "number": "+639170000001"},
+    {"name": "Staff Member Two", "number": "+639170000002"},
+    {"name": "Company Account", "number": "+639170000003"}
   ],
   "templates_chat": "CLIENTS GROUP NAME",
   "intro_message": "Hello po {name}! Our admin will be creating a Viber group chat for you shortly. Thank you po!"
