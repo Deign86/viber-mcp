@@ -111,7 +111,7 @@ def test_current_chat_with_nothing_open(monkeypatch):
 # --------------------------------------------------------------- expect_chat guard
 
 
-@pytest.mark.parametrize("expect", ["Beatriz Alpha", "Beatriz", "beatriz aIpha", "Beatriz Alpha (staff)"])
+@pytest.mark.parametrize("expect", ["Beatriz Alpha", "beatriz aIpha"])
 def test_require_open_chat_accepts_the_open_chats_name(monkeypatch, expect):
     _install(monkeypatch, HeaderBackend(BEATRIZ))
     assert viber_send.require_open_chat(expect)["title"] == "Beatriz Alpha"
@@ -142,7 +142,7 @@ def test_reply_refuses_before_touching_the_message_box(monkeypatch):
 
 def test_reply_to_the_expected_chat_sends_and_names_it(monkeypatch):
     fake = _install(monkeypatch, HeaderBackend(BEATRIZ))
-    out = viber_send.reply("hello po", expect_chat="Beatriz")
+    out = viber_send.reply("hello po", expect_chat="Beatriz Alpha")
     assert out == {"sent": True, "text": "hello po", "verified": True, "chat": "Beatriz Alpha"}
     assert fake.messages == [["hello po", True]]
 

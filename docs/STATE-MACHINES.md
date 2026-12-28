@@ -44,7 +44,10 @@ elapsed time.
 
 Every writer that acts on "the open chat" (`reply`, `paste_into_open_chat`, `reply_to_message`,
 `send_files`, `send_listing`) takes `expect_chat`; `require_open_chat` (154) refuses unless the
-header is that chat. **Invariant:** a code path that knows which chat it means always passes it.
+header is that chat. A longer or shorter name isn't that chat unless it was cut off (`_title_is`).
+When opening by number, a matching name is proof only once the title has changed
+(`_wait_for_sendable_chat`): the chat already open can belong to someone with the same name.
+**Invariant:** a code path that knows which chat it means always passes it.
 Before I2, two code paths didn't: the client-GC flow and `post_new_listing`.
 
 ## 3. Client GC run

@@ -45,7 +45,7 @@ describe('server contract for the CRM flow', () => {
   });
 
   test('hands the client the CRM rules', async () => {
-    const rules = viber.instructions;
+    const rules = JSON.stringify(await viber.call('get_rules', { topic: 'crm' }));
     expect(rules).toContain('APG Realty CRM (Viber)');
     // The server never writes to Notion itself: the client pairs it with the Notion connector.
     expect(rules).toContain("can't");

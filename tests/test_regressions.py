@@ -2447,7 +2447,7 @@ def test_chat_confirmed_only_by_the_header_or_the_banner():
     assert chat_confirmed(saved, "+639620429272", "Narci", hb)              # even when the alias differs
     assert chat_confirmed(saved, "", "shiso alpha", hb)                     # by name
     assert chat_confirmed([_obs("TESTCLIENT-WH-(300S...", 0.35, 0.094)], "", "TESTCLIENT-WH-(300SQM, PASIG)", hb)
-    assert chat_confirmed([_obs("Max Alpha", 0.35, 0.094)], "", "Max", hb)  # a search query is a prefix
+    assert not chat_confirmed([_obs("Max Alpha", 0.35, 0.094)], "", "Max", hb)  # someone else's name may start the same
     banner = [_obs("Rafael +639175177830 is not in your contact list - save it", 0.31, 0.16)]
     assert chat_confirmed(banner, "+639175177830", None, hb)
     # Never from the sidebar, the compose placeholder, or a message that holds the number/name.

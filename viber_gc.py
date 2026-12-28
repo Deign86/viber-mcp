@@ -105,6 +105,15 @@ def staff_names() -> list[str]:
     return [n for n in names if isinstance(n, str) and n.strip()]
 
 
+def staff_numbers() -> list[str]:
+    """The colleagues' numbers from gc_members.json, or [] when the file isn't set up."""
+    try:
+        members = _config().get("members") or []
+    except (GCError, OSError, ValueError):
+        return []
+    return [str(m["number"]) for m in members if isinstance(m, dict) and m.get("number")]
+
+
 def _template(n: int) -> str:
     msg = viber_ui._message(n)
     if msg["kind"] != "text" or not msg["text"]:

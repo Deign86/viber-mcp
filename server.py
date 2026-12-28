@@ -24,16 +24,21 @@ import viber_crm  # noqa: E402
 import viber_drive  # noqa: E402
 import viber_gc  # noqa: E402
 import viber_ocr  # noqa: E402
+import viber_rules  # noqa: E402
 import viber_send  # noqa: E402
 import viber_setup  # noqa: E402
 import viber_ui  # noqa: E402
 
-# The staff operating rules ship with the server: MCP clients add them to Claude's context.
+# The staff operating rules ship with the server. Only the summary at the top (before the first
+# "## ") goes into every session as the server's instructions: the whole file is about 12,000
+# tokens. The rest reaches Claude by topic (get_rules), in the sending tools' descriptions
+# (viber_rules.TEXT_RULES), and as refusals when code can see a rule broken (_check).
 GUIDELINES = Path(__file__).with_name("guidelines.md").read_text(encoding="utf-8")
 
-# Clients may cut server instructions short (Claude Code keeps the first 4,096 characters by
-# default), so the top of guidelines.md holds the rules that matter most and get_rules serves
-# the rest by topic. topic -> the start of its "## " heading.
+# Clients may also cut instructions short (Claude Code keeps the first 4,096 characters by default).
+SUMMARY = GUIDELINES.split("\n## ", 1)[0].strip()
+
+# get_rules topic -> the start of its "## " heading.
 RULE_TOPICS = {
     "ground": "Ground rules", "stop": "When to stop", "listings": "Property listings",
     "posting": "Posting new listings", "gc": "Client group chats", "background": "Background operation",
@@ -50,7 +55,7 @@ def rules_for(topic: str) -> str:
 
 # As the Claude Desktop extension, still being behind (it couldn't update itself) adds a line
 # telling Claude to pass the download link on.
-mcp = FastMCP("viber", instructions=GUIDELINES + viber_update.notice())
+mcp = FastMCP("viber", instructions=SUMMARY + viber_update.notice())
 
 
 def viber_tool(fn):
@@ -64,7 +69,29 @@ def viber_tool(fn):
     return mcp.tool()(run)
 
 
+def writes_text(fn):
+    """Adds the short writing rules to a sending tool's description, so they are read before the
+    message is written and never repeated per send."""
+    fn.__doc__ = f"{(fn.__doc__ or '').rstrip()}\n\n    {viber_rules.TEXT_RULES}\n    "
+    return fn
+
+
+def _check(text: str, chat: str) -> None:
+    """Refuse a message that breaks a rule code can see, before anything is typed."""
+    problem = viber_rules.broken(text, chat, viber_gc.staff_numbers())
+    if problem:
+        raise viber_send.SendError(f"Nothing was sent. {problem}")
+
+
+def _named(expect_chat: str) -> str:
+    """The chat a writer must go to; a blank one would skip the right-chat check."""
+    if not expect_chat.strip():
+        raise viber_send.SendError("Nothing was sent. Pass expect_chat: the open chat's full name or number.")
+    return expect_chat
+
+
 @viber_tool
+@writes_text
 def send_message(to: str, text: str, dry_run: bool = False) -> dict:
     """Send a Viber message.
 
@@ -78,6 +105,7 @@ def send_message(to: str, text: str, dry_run: bool = False) -> dict:
     Returns a dict with the resolved recipient, whether it was sent, and `verified`
     (true = the message was confirmed visible on screen after sending).
     """
+    _check(text, to)
     return viber_send.send_message(to=to, text=text, dry_run=dry_run)
 
 
@@ -106,7 +134,8 @@ def open_and_read(to: str) -> dict:
 
 
 @viber_tool
-def reply(text: str, expect_chat: str = "") -> dict:
+@writes_text
+def reply(text: str, expect_chat: str) -> dict:
     """Send `text` into the CURRENTLY OPEN chat (no navigation).
 
     Use after read_open_chat when the right chat is already on screen — avoids re-resolving
@@ -115,9 +144,10 @@ def reply(text: str, expect_chat: str = "") -> dict:
 
     Args:
         text: the message body (emoji/unicode/newlines supported).
-        expect_chat: the chat this must go to (the name you opened, or a number). The send is
-            refused if another chat is open — always pass it; the open chat can change under you.
+        expect_chat: the chat this must go to: its full name, or a number. Refused if another
+            chat is open, even one with a similar name.
     """
+    _check(text, _named(expect_chat))
     return viber_send.reply(text, expect_chat=expect_chat)
 
 
@@ -138,7 +168,8 @@ def search_and_open(name: str) -> dict:
     OCRs the results, and opens the row that best matches `name` — exact/prefix matches beat
     substrings (so "Ivy" opens "Ivy Cloma-Rosales", not "Divya"). Returns `matched` (the row it
     opened) and `low_confidence` (true if only a weak substring match existed). If
-    `low_confidence` is true the match is ambiguous: stop and ask which chat is meant.
+    `low_confidence` is true, or `other_matches` lists names that fit as well, the match is
+    ambiguous: stop and ask which chat is meant. Pass `matched` on as expect_chat.
 
     Args:
         name: the contact or chat name to search for.
@@ -233,7 +264,8 @@ def scroll_chat_list(direction: str = "down", amount: int = 5) -> dict:
 
 
 @viber_tool
-def put_draft(text: str, expect_chat: str = "") -> dict:
+@writes_text
+def put_draft(text: str, expect_chat: str) -> dict:
     """Paste `text` into the currently-open Viber chat's compose box WITHOUT sending.
 
     Does not navigate — it drafts into whatever chat is open right now, so the user can
@@ -244,6 +276,7 @@ def put_draft(text: str, expect_chat: str = "") -> dict:
         text: the drafted reply to place in the compose box.
         expect_chat: the chat this is for; refused if another chat is open.
     """
+    _check(text, _named(expect_chat))
     return viber_send.paste_into_open_chat(text, expect_chat=expect_chat)
 
 
@@ -358,7 +391,7 @@ def open_image(n: int = 1) -> list:
 
 
 @viber_tool
-def send_files(paths: list[str], caption: str = "", dry_run: bool = False, expect_chat: str = "") -> dict:
+def send_files(paths: list[str], expect_chat: str, caption: str = "", dry_run: bool = False) -> dict:
     """Send local files (photos, PDFs, videos, docs) to the OPEN chat in one batch, with an
     optional caption.
 
@@ -369,31 +402,35 @@ def send_files(paths: list[str], caption: str = "", dry_run: bool = False, expec
         paths: full paths of the files on this PC, in the order to send them.
         caption: optional text sent with the files.
         dry_run: True = stop at the preview, don't send.
-        expect_chat: the chat this must go to; refused if another chat is open. Always pass it.
+        expect_chat: the chat this must go to; refused if another chat is open.
     """
+    _check(caption, _named(expect_chat))
     return viber_ui.send_files(paths, caption=caption, dry_run=dry_run, expect_chat=expect_chat)
 
 
 @viber_tool
-def reply_to_message(n: int, text: str, send: bool = True, expect_chat: str = "") -> dict:
+@writes_text
+def reply_to_message(n: int, text: str, expect_chat: str, send: bool = True) -> dict:
     """Quote-reply to a specific message (n from list_messages) — the client sees which message
     you're answering. Sends by default; send=False leaves it as a draft. Returns `verified`
     (the reply seen as a new message of yours). expect_chat: the chat this must go to; refused
-    if another chat is open — always pass it.
+    if another chat is open.
     """
+    _check(text, _named(expect_chat))
     return viber_ui.reply_to_message(n, text, send, expect_chat=expect_chat)
 
 
 @viber_tool
-def greet_with_mention(display_name: str, greeting: str = "good morning po",
-                       after: str = "", expect_chat: str = "") -> dict:
+def greet_with_mention(display_name: str, expect_chat: str, greeting: str = "good morning po",
+                       after: str = "") -> dict:
     """Send '<greeting> @<display_name><after>' in the OPEN chat with a real @mention (the person
     is notified) — the way to bump ("up") a quiet client GC: "good morning po ma'am @Jane".
 
     display_name: the client's name exactly as Viber's mention list shows it (their Viber name,
     "Unknown" for a brand-new number). Refused, nothing sent, if no participant or several have
-    that name. expect_chat: the GC this must go to; refused if another chat is open — always
-    pass it. Returns `sent` and `verified` like reply."""
+    that name. expect_chat: the GC this must go to; refused if another chat is open. Returns
+    `sent` and `verified` like reply."""
+    _check(f"{greeting} {after}", _named(expect_chat))
     viber_send.require_open_chat(expect_chat)
     return viber_ui.mention(display_name, greeting=greeting, after=after)
 
@@ -418,9 +455,12 @@ def groups_in_common(number: str = "") -> dict:
 
 
 @viber_tool
-def edit_message(n: int, text: str) -> dict:
-    """Edit one of YOUR sent messages (n from list_messages) to `text` and save it.
+def edit_message(n: int, text: str, expect_chat: str) -> dict:
+    """Edit one of YOUR sent messages (n from list_messages) to `text` and save it. expect_chat:
+    the chat it's in; refused if another chat is open. Same writing rules as reply.
     """
+    _check(text, _named(expect_chat))
+    viber_send.require_open_chat(expect_chat)
     return viber_ui.edit_message(n, text)
 
 
@@ -557,8 +597,8 @@ def view_listing_photos(folder_id: str, max_photos: int = 6) -> list:
 
 
 @viber_tool
-def send_listing(folder_id: str, max_photos: int = 20, include_videos: bool = True,
-                 dry_run: bool = False, expect_chat: str = "") -> dict:
+def send_listing(folder_id: str, expect_chat: str, max_photos: int = 20, include_videos: bool = True,
+                 dry_run: bool = False) -> dict:
     """Send a listing to the OPEN Viber chat the Drive way: the client-facing details text, the
     photos together in one batch, then the listing's videos (on by default; some listings only
     have a video). The doc's internal part is never sent. This is the DEFAULT way to send a listing
@@ -567,13 +607,13 @@ def send_listing(folder_id: str, max_photos: int = 20, include_videos: bool = Tr
 
     dry_run=True previews exactly what would be sent without sending anything. expect_chat: the
     chat this must go to (the GC/contact name you opened); each step is refused if another chat
-    is open — always pass it.
+    is open.
     """
-    return viber_drive.send_listing(folder_id, max_photos, include_videos, dry_run, expect_chat)
+    return viber_drive.send_listing(folder_id, max_photos, include_videos, dry_run, _named(expect_chat))
 
 
 @viber_tool
-def send_listing_link(folder_id: str, expect_chat: str = "", dry_run: bool = False,
+def send_listing_link(folder_id: str, expect_chat: str, dry_run: bool = False,
                       fallback: bool = True, check_history: bool = True) -> dict:
     """Send ONLY the property's own realty.alphapremiergroup.com link (ONE "click the link"
     message, no Drive text or photos). Use it ONLY when a client wants to see more options (the
@@ -583,14 +623,14 @@ def send_listing_link(folder_id: str, expect_chat: str = "", dry_run: bool = Fal
     The link is the listing's ref (APR- + md5 of the Drive folder id), checked on the website
     first. A listing the website doesn't show is sent the Drive way (send_listing) when
     fallback=True, else nothing is sent; `way` in the result says which. dry_run=True previews.
-    expect_chat: the GC this must go to — always pass it.
+    expect_chat: the GC this must go to.
 
     It reads the chat's history first (backread) and sends NOTHING if this listing's link is
     already there (`already_offered: true`), so a listing is never offered twice. If the history
     can't be read it also sends nothing; run backread_chat, then use check_history=False only
     if the listing really wasn't offered before.
     """
-    return viber_drive.send_listing_link(folder_id, expect_chat, dry_run, fallback, check_history)
+    return viber_drive.send_listing_link(folder_id, _named(expect_chat), dry_run, fallback, check_history)
 
 
 @viber_tool
@@ -817,8 +857,8 @@ def restart_viber() -> dict:
 @mcp.tool()
 def get_rules(topic: str = "") -> dict:
     """The company's operating rules for working on Viber. Call this BEFORE messaging a client or
-    owner, sending a listing, making a client GC, posting a form or updating the CRM: the server
-    instructions may have been cut short or not shown to you.
+    owner, sending a listing, making a client GC, posting a form or updating the CRM. Each topic
+    once per conversation is enough: ask only for the ones the task needs.
 
     Args:
         topic: "listings" (offering one to a client), "posting" (new listings to the GC and Drive),
@@ -831,8 +871,7 @@ def get_rules(topic: str = "") -> dict:
     unknown = [t for t in wanted if t not in RULE_TOPICS]
     if unknown:
         return {"error": f"No such topic: {', '.join(unknown)}", "topics": list(RULE_TOPICS)}
-    summary = GUIDELINES.split("\n## ", 1)[0].strip()
-    return {"rules": "\n\n".join(rules_for(t) for t in wanted) or summary, "topics": list(RULE_TOPICS)}
+    return {"rules": "\n\n".join(rules_for(t) for t in wanted) or SUMMARY, "topics": list(RULE_TOPICS)}
 
 
 @mcp.tool()
