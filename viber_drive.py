@@ -574,6 +574,16 @@ def _doc_revision(doc_id: str) -> str | None:
         return None
 
 
+def client_text_problem(listing: dict, chat: str) -> str:
+    """What in the doc's client part must not go to `chat` (viber_rules.broken), and how to fix it;
+    "" when it's fine."""
+    import viber_gc
+    import viber_rules
+
+    problem = viber_rules.broken(listing["client_text"], chat, viber_gc.staff_numbers())
+    return problem and f"The listing doc '{listing['doc']}': {problem} Fix the doc (update_listing_doc), then send it."
+
+
 def send_listing(folder_id: str, max_photos: int = 20, include_videos: bool = True,
                  dry_run: bool = False, expect_chat: str = "") -> dict:
     """Send a listing to the OPEN Viber chat: its client-facing text, then its photos together,
@@ -585,6 +595,8 @@ def send_listing(folder_id: str, max_photos: int = 20, include_videos: bool = Tr
 
     viber_send.require_open_chat(expect_chat)
     listing = get_listing(folder_id)
+    if problem := client_text_problem(listing, expect_chat):
+        raise DriveError(f"Nothing was sent. {problem}")
     photos = listing["photos"][:max(0, max_photos)]
     videos = listing["videos"] if include_videos else []
     plan = {"doc": listing["doc"], "text": listing["client_text"],
@@ -612,10 +624,10 @@ WEBSITE = "https://realty.alphapremiergroup.com"
 # Staff rule (2026-11-12): a listing goes to a client as ONE message, the property's own website
 # link with a line asking them to click it for the details. No Drive text, photos, or separate
 # detail messages (size, rate, terms) — the page has all of that.
-# Typed like Ma'am Jean (staff, 2026-11-12): lowercase, plain Taglish, "po", no exclamation marks,
+# Typed like a text message (staff, 2026-11-12): lowercase, plain Taglish, "po", no exclamation marks,
 # no formal greeting or closing. Politeness comes from the "po"s.
-LINK_MESSAGE = ("hello po, paki-click na lang po yung link para sa property details. confirm pa po "
-                "namin sa owner kung available, update po namin kayo")
+# It never says we're still confirming with the owner (2026-11-28).
+LINK_MESSAGE = "hello po, paki-click na lang po 'yung link para sa property details"
 
 
 def website_ref(folder_id: str) -> str:

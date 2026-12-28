@@ -24,7 +24,8 @@ def _header(name):
 
 @pytest.mark.parametrize("shown, wanted", [
     ("Mark Santos", "Mark"), ("Mark", "Mark Santos"), ("Marko", "Mark"),
-    ("JANE-WH-(240SQM, PASIG)", "JANE-WH"),
+    ("JANE-WH-(240SQM, PASIG)", "JANE-WH"), ("JANE-WH-(240SQM, PASIG)", "JANE-WH-(240"),
+    ("Maria Cristina Santos Reyes", "Maria Cristina Santos"), ("Maria Cristina San...", "Maria Cristina Santos"),
 ])
 def test_a_similar_name_is_not_the_chat(monkeypatch, shown, wanted):
     # Found by reading the code, 2026-12-28: any prefix counted, so with "Mark Santos" open a
@@ -35,13 +36,22 @@ def test_a_similar_name_is_not_the_chat(monkeypatch, shown, wanted):
     assert fake.calls == [] and fake.messages == []
 
 
-def test_a_name_viber_cut_off_is_still_the_chat():
+def test_a_client_gc_name_viber_cut_off_is_still_the_chat():
     full = "TESTCLIENT-WH-(300SQM, PASIG CITY)"
     assert _title_is("TESTCLIENT-WH-(300S...", full)
     assert _title_is("TESTCLIENT-WH-(300SQ", full)       # OCR missed the dots
     assert _title_is(full, "TESTCLIENT-WH-(3…")          # copied from the chat list
     assert not _title_is("Mar...", "Jean Alpha")
     assert _title_is("Mark Santos", "Mark", loose=True) and not _title_is("Mark Santos", "Jean", loose=True)
+
+
+def test_a_search_row_that_was_cut_off_returns_the_whole_name(monkeypatch):
+    # The whole name is what expect_chat needs next.
+    _install(monkeypatch, HeaderBackend(_header("Maria Cristina Santos Reyes")))
+    monkeypatch.setattr(viber_send, "type_search_query", lambda name: None)
+    monkeypatch.setattr(viber_send, "_await_results", lambda name: ([], ("Maria Cristina Sant...", 0.2, 5)))
+    monkeypatch.setattr(viber_send.backend, "click_result", lambda y: None, raising=False)
+    assert viber_send._search_open("Maria Cristina") == ("Maria Cristina Santos Reyes", 5)
 
 
 def _open_mark(monkeypatch, pages):
@@ -94,6 +104,20 @@ def test_broken_rules_are_named(text, chat, why):
 ])
 def test_good_messages_pass(text, chat):
     assert viber_rules.broken(text, chat, ["+639170000001"]) == ""
+
+
+@pytest.mark.parametrize("text", ["240 sqm warehouse\nRate is negotiable\nPasig",
+                                  "240 sqm warehouse\nPasig\nCall 0917 123 4567"])
+def test_a_listing_doc_is_checked_before_it_goes_to_a_client(monkeypatch, text):
+    import viber_drive
+    fake = _install(monkeypatch, HeaderBackend(_header(GC)))
+    monkeypatch.setattr(viber_gc, "staff_numbers", lambda: [])
+    monkeypatch.setattr(viber_drive, "get_listing", lambda fid: {
+        "doc": "*Pasig, 240", "client_text": text, "photos": [{"id": "p", "name": "p.jpg"}], "videos": []})
+    monkeypatch.setattr(viber_drive, "download", lambda ids: pytest.fail("nothing may be downloaded"))
+    with pytest.raises(viber_drive.DriveError, match="Nothing was sent.*Pasig, 240.*Fix the doc"):
+        viber_drive.send_listing("folder", expect_chat=GC)
+    assert fake.calls == []
 
 
 def test_client_gcs_are_told_from_other_chats():

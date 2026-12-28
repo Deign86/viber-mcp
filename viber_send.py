@@ -19,6 +19,7 @@ import time
 
 import viber_config as config
 import viber_ocr
+import viber_rules
 from backends import get_backend
 
 backend = get_backend()
@@ -258,7 +259,7 @@ def chat_confirmed(obs: list[dict], number: str, name: str | None, header_bottom
     """Strong evidence that the open chat is `number`/`name`'s: the number in the chat header
     (a saved contact's chat shows it under the name; an unsaved number IS the title), the
     "<Name> +63… is not in your contact list" banner, or the header title being `name`
-    (`_title_is`: a cut-off title counts, a longer name doesn't). Nothing in the sidebar or the messages counts
+    (`_title_is`: a cut-off client GC name counts, a longer or shorter name doesn't). Nothing in the sidebar or the messages counts
     — the contact's name in the chat list, the compose placeholder, or their number inside a
     message used to confirm the wrong chat."""
     want_digits = _digits(number or "")[-9:]
@@ -274,25 +275,30 @@ def _fold_name(s: str) -> str:
     return _ocr_fold(re.sub(r"[^a-z0-9]", "", s.lower()))
 
 
-_CUT_LENGTH = 16  # letters and digits; Viber only cuts long names, and OCR can miss the "…"
+def _ends_in_dots(shown: str) -> bool:
+    return shown.rstrip().endswith(("..", "…"))
 
 
-def _may_be_cut(shown: str) -> bool:
-    """Could `shown` be a name Viber cut off: it ends in dots, or is long enough to be cut?"""
-    return shown.rstrip().endswith(("..", "…")) or len(_fold_name(shown)) >= _CUT_LENGTH
+def _is_cut_gc(shown: str, dots_needed: bool) -> bool:
+    """Is `shown` a client GC's name that Viber cut off after "NAME-TYPE-("? A whole one ends in
+    ")", so without it the name was cut even when OCR missed the dots."""
+    return (viber_rules.is_client_gc(shown) and "(" in shown and not shown.rstrip().endswith(")")
+            and (_ends_in_dots(shown) or not dots_needed))
 
 
 def _title_is(text: str, name: str, loose: bool = False) -> bool:
-    """Is OCR'd header line `text` the title `name`? Equal after folding, or one is the other cut
-    off (`_may_be_cut`; 4+ characters read). Any prefix used to count, so with "Mark Santos" open a
-    message for "Mark" went to him; `loose` still allows that, for telling "similar" apart only.
+    """Is OCR'd header line `text` the title `name`? Equal after folding. Only a client GC's name may
+    also be cut off (`_is_cut_gc`): its first part already holds the client, type and size. A person's
+    never, however long: any prefix used to count, so with "Mark Santos" open a message for "Mark"
+    went to him. `loose` allows any prefix, for "similar name" hints and for confirming a click on a
+    search row, never for a send.
     A "~" in `name` (a placeholder GC name's blank SQM, "CE-WH-(~, TAYTAY)") stands for the 0-2
     characters OCR makes of it ("-", "e")."""
     got, want = _fold_name(text), _fold_name(name)
     if got == want:
         return True
-    if len(got) >= 4 and ((want.startswith(got) and (loose or _may_be_cut(text)))
-                          or (want and got.startswith(want) and (loose or _may_be_cut(name)))):
+    if len(got) >= 4 and want and ((want.startswith(got) and (loose or _is_cut_gc(text, False)))
+                                   or (got.startswith(want) and (loose or _is_cut_gc(name, True)))):
         return True
     parts = [_fold_name(p) for p in name.split("~")]
     return len(parts) > 1 and len(got) >= 4 and re.match(".{0,2}".join(map(re.escape, parts)), got) is not None
@@ -822,8 +828,10 @@ def _search_open(name: str, _retry: bool = True, others: list | None = None) -> 
     # Usually ~0.5 s. The row's y can still be the old chat list's (slow OCR on macOS): then
     # another chat opens — "Anne" opened "kristine joy andes" (2026-10-28) and was reported
     # as matched, because this result used to be ignored.
-    if _poll(lambda: _header_matches(matched_text), timeout=2.0):
-        return matched_text, score
+    # A long row can be cut off in the results; then the header says which chat it is.
+    cut = _ends_in_dots(matched_text) or len(_fold_name(matched_text)) >= 16
+    if _poll(lambda: _header_matches(matched_text, loose=cut), timeout=2.0):
+        return (current_chat()["title"] or matched_text) if cut else matched_text, score
     if _retry:
         return _search_open(name, _retry=False, others=others)
     raise SendError(f"Searching for '{name}' didn't open '{matched_text}' (another chat's header "

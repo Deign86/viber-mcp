@@ -3547,7 +3547,8 @@ def test_listing_link_is_one_click_the_link_message(monkeypatch):
     assert len(sent) == 1
     kind, text, chat = sent[0]
     assert kind == "reply" and chat == "DAISY-CS"
-    assert text.startswith("hello po, paki-click na lang po yung link para sa property details")
+    assert text.startswith("hello po, paki-click na lang po 'yung link para sa property details")
+    assert "owner" not in text
     assert text.endswith("https://realty.alphapremiergroup.com/properties/APR-C87075")
     assert "sqm" not in text and "₱" not in text
 

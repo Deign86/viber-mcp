@@ -203,6 +203,14 @@ def plan_client_gc(template_n: int, gc_name: str = "", listing_folder_id: str = 
     if moved and cfg.get("templates_chat"):
         viber_send.search_and_open(cfg["templates_chat"])  # put the templates chat back
 
+    if listing and not problems:
+        # Before the group exists: found at the listing step, it would leave the GC half made.
+        try:
+            if bad := viber_drive.client_text_problem(viber_drive.get_listing(listing["folder_id"]), name):
+                problems.append(bad)
+        except viber_drive.DriveError as exc:
+            problems.append(f"The listing can't be sent: {exc}")
+
     members, missing = logic.gc_members(cfg, viber_send.load_contacts())
     if missing and not exists:  # an existing GC gets no members, only the "existing client" reply
         problems.append(f"{NO_NUMBER} for {', '.join(missing)} in {CONFIG.name}: members are added by "

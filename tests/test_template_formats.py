@@ -160,6 +160,12 @@ def test_gc_plan_uses_the_linked_listing(monkeypatch):
     monkeypatch.setattr(viber_ui, "_messages", lambda els: [])
     monkeypatch.setattr(viber_gc, "gc_exists", lambda name: (False, False))
     monkeypatch.setattr(viber_send, "search_and_open", lambda chat: {})
+    listing = {"doc": "*Marikina, 800", "client_text": "Warehouse\n800 sqm\nMarikina", "photos": [], "videos": []}
+    monkeypatch.setattr(viber_drive, "get_listing", lambda folder_id: listing)
     plan = viber_gc.plan_client_gc(1, template_text=LINKED)
     assert plan["listing"]["folder_id"] == "1AbCdEfGhIjKlMnOp" and not plan["listing_note"]
     assert plan["gc_name"] == "ANA-WH-(800SQM, MARIKINA)" and plan["ready"], plan["problems"]
+    # A doc that can't go to the client stops the plan, before any group exists.
+    listing["client_text"] += "\nRate is negotiable"
+    plan = viber_gc.plan_client_gc(1, template_text=LINKED)
+    assert not plan["ready"] and "negotiable" in plan["problems"][0]
