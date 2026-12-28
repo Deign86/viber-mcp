@@ -525,8 +525,9 @@ each GC created and each template skipped or failed (with the reason).
   inquiries will be answered in their group chat (name it); answer in the GC, not the 1:1.
 - **Don't promise what the owner hasn't confirmed** (times, "before Saturday", all-in prices).
   If a coworker already told the client "we'll ask and update you", don't post the same thing.
-- **Contact number asked by a client:** give the company line (0927 555 5803) — never the
-  owner's number from the internal part.
+- **Contact number asked by a client:** give the calling phone (0921 217 4555), or Sir Mark's or
+  Ma'am Jean's number (2026-12-28) — not 0915 888 9482, and never the owner's number from the
+  internal part.
 - **Fix name typos everywhere.** If a client's name was misspelled, `edit_message` every one of
   your messages that has it, not just the latest.
 
