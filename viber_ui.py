@@ -276,10 +276,17 @@ def _merge_older(acc: list[dict], screen: list[dict]) -> tuple[list[dict], bool]
     return screen + acc, False
 
 
+def _feed_position(elements: list[dict]) -> tuple:
+    """Where the feed's items are on screen (messages, and the rows of files and dates that
+    `_messages` doesn't read). The same after a scroll = the feed didn't move."""
+    return tuple(tuple(e["rect"]) for e in elements
+                 if e["class"] in ("FeedDelegate", "RemixImageButton") or e["class"].startswith("TextEditItem"))
+
+
 def backread(screens: int = 40, until: str = "") -> dict:
     """The open chat's history, oldest first: jump to the newest message, then scroll up a
-    screen at a time, stitching the screens together, until the chat's first message (the top
-    stops moving), `until` text shows up, or `screens` runs out. Ends back at the newest."""
+    screen at a time, stitching the screens together, until the chat's first message (the feed
+    stops moving: a message taller than the screen shows nothing new either, but it moves), `until` text shows up, or `screens` runs out. Ends back at the newest."""
     b = _backend()
     want = until.strip().lower()
     jump_to_latest()
@@ -291,6 +298,7 @@ def backread(screens: int = 40, until: str = "") -> dict:
             matched_until = True
             break
         before = screen
+        position = _feed_position(b.elements())
         b.scroll("chat", 10)
         scrolled = True
         # Viber renders older history in chunks a moment after the wheel; keep the polled screen
@@ -301,8 +309,11 @@ def backread(screens: int = 40, until: str = "") -> dict:
         screen = polled if polled is not None else [_row(m) for m in _messages(b.elements())]
         merged, overlapped = _merge_older(acc, screen)
         if len(merged) == len(acc):
+            if _feed_position(b.elements()) != position:
+                stalls = 0  # still inside a long message, or passing files: keep going
+                continue
             stalls += 1
-            if stalls >= 2:  # twice nothing older: this is the start of the chat
+            if stalls >= 2:  # twice it didn't move: this is the start of the chat
                 reached_top = True
                 break
             continue

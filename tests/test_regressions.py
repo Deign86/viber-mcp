@@ -2823,6 +2823,28 @@ def test_backread_reads_the_whole_chat_oldest_first(monkeypatch):
     assert out["reached_top"] and out["gaps"] == 0 and out["messages"][0]["i"] == 1
 
 
+def test_backread_scrolls_through_a_message_taller_than_the_screen(monkeypatch):
+    # Live 2026-12-28: it stopped inside a long message with reached_top=true, and the whole day
+    # before it was missed. A screen of files (no text to read) stopped it the same way.
+    import viber_ui
+
+    class TallBackend(HistoryBackend):
+        def elements(self):
+            els = super().elements()
+            if self.page in (1, 2, 3):  # only the long message, further down on each scroll
+                top = -2000 + self.page * 500
+                els[1]["rect"], els[2]["rect"] = [308, top - 5, 792, 1505], [320, top, 600, 1500]
+            if self.page in (5, 6, 7):  # only file rows
+                els[1:-1] = [_ui("Group", "FeedDelegate", [308, 100 + self.page * 50, 792, 300], parent=0)]
+            return els
+    fake = TallBackend([["long", "new"], ["long"], ["long"], ["long"], ["old", "long"],
+                        [], [], [], ["first", "old"]])
+    _use(monkeypatch, fake, fast_clock=True)
+    out = viber_ui.backread()
+    texts = [m["text"] for m in out["messages"]]
+    assert texts[0] == "first" and texts[-3:] == ["old", "long", "new"] and out["reached_top"]
+
+
 def test_backread_stops_at_the_until_text(monkeypatch):
     import viber_ui
     fake = HistoryBackend([["c", "d"], ["b", "c"], ["a", "b"]])
