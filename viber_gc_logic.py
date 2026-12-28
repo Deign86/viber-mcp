@@ -235,6 +235,40 @@ def viber_e164(raw: str) -> str:
     raise ValueError(f"not a valid PH mobile number: {raw!r}")
 
 
+def gc_members(cfg: dict, contacts: dict[str, str]) -> tuple[list[dict], list[str]]:
+    """The staff to add to a client GC, as ({"name", "number"} in order, entries with no usable
+    number). An entry of gc_members.json is {"name", "number"}, a number, or a name that
+    contacts.json has a number for. Members are identified by number only: a Viber name changes
+    whenever its owner (or whoever saved them) edits it, so a bare name is never searched for.
+    The PC's own account ("self") is left out: the creator is in the group automatically."""
+    book = {norm(k): v for k, v in contacts.items()}
+    own = cfg.get("self") or ""
+    members, missing = [], []
+    for entry in cfg.get("members") or []:
+        if isinstance(entry, dict):
+            name, raw = str(entry.get("name") or "").strip(), str(entry.get("number") or "")
+        else:
+            text = str(entry).strip()
+            name, raw = ("", text) if re.fullmatch(r"\+?[\d\s()-]{7,}", text) else (text, "")
+        if name and norm(name) == norm(own):
+            continue
+        try:
+            number = viber_e164(raw or book.get(norm(name), ""))
+        except ValueError:
+            missing.append(name or raw or "(blank entry)")
+            continue
+        if number != _own_number(own):
+            members.append({"name": name, "number": number})
+    return members, missing
+
+
+def _own_number(own: str) -> str:
+    try:
+        return viber_e164(own)
+    except ValueError:
+        return ""
+
+
 def _type_code(text: str):
     low = (text or "").lower()
     for pattern, code in _TYPE_RULES:

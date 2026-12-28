@@ -100,7 +100,8 @@ def staff_names() -> list[str]:
         cfg = _config()
     except (GCError, OSError, ValueError):
         return []
-    names = [*(cfg.get("members") or []), cfg.get("self") or ""]
+    names = [m.get("name") if isinstance(m, dict) else m for m in cfg.get("members") or []]
+    names.append(cfg.get("self") or "")
     return [n for n in names if isinstance(n, str) and n.strip()]
 
 
@@ -193,11 +194,15 @@ def plan_client_gc(template_n: int, gc_name: str = "", listing_folder_id: str = 
     if moved and cfg.get("templates_chat"):
         viber_send.search_and_open(cfg["templates_chat"])  # put the templates chat back
 
-    members = [m for m in cfg["members"] if logic_norm(m) != logic_norm(cfg.get("self", ""))]
+    members, missing = logic.gc_members(cfg, viber_send.load_contacts())
+    if missing and not exists:  # an existing GC gets no members, only the "existing client" reply
+        problems.append(f"{NO_NUMBER} for {', '.join(missing)} in {CONFIG.name}: members are added by "
+                        'number, never by Viber name. Write each as {"name": "…", "number": "+63…"}.')
     return {
         "gc_name": name,
         "done_reply": logic.done_text(name),
-        "members_in_order": [f"client {client}"] + members,
+        "members_in_order": [f"client {client}"] + [f"{m['name']} {m['number']}".strip() for m in members],
+        "members": members,
         "client_number": client,
         "client_viber_name": client_display,
         # Set when the number isn't in the group picker yet: sent 1:1 to the client first.
@@ -217,10 +222,11 @@ def plan_client_gc(template_n: int, gc_name: str = "", listing_folder_id: str = 
 
 
 logic_norm = logic.norm
+NO_NUMBER = "NO PHONE NUMBER"
 
 
 def create_client_gc(template_n: int, gc_name: str = "", listing_folder_id: str = "",
-                     dry_run: bool = False, members: list[str] | None = None,
+                     dry_run: bool = False, members: list[dict] | None = None,
                      done_chat: str = "", template_text: str = "") -> dict:
     """Plan (dry_run) or run the whole client-GC flow for template message n of the OPEN chat.
 
@@ -248,7 +254,8 @@ def _create_client_gc(template_n, gc_name, listing_folder_id, dry_run, members, 
     # The GC an earlier run made (it then stalled) isn't an existing client's: resume in it.
     resume_gc = done.get("group") if done.get("group") == plan["gc_name"] else None
     if resume_gc:
-        plan["problems"] = [p for p in plan["problems"] if not p.startswith("GC ALREADY EXISTS")]
+        plan["problems"] = [p for p in plan["problems"]
+                            if not p.startswith(("GC ALREADY EXISTS", NO_NUMBER))]
         plan["ready"] = not plan["problems"]
     exists_only = plan["problems"] and all(p.startswith("GC ALREADY EXISTS") for p in plan["problems"])
     if not dry_run and exists_only:
@@ -260,6 +267,7 @@ def _create_client_gc(template_n, gc_name, listing_folder_id, dry_run, members, 
                       " — Report this to the staff member and stop; do not retry.")
     if dry_run:
         plan.pop("template_text")
+        plan.pop("members")
         plan["already_done"] = sorted(done)
         plan["note"] = ("Preview only — nothing was done." if plan["ready"] else
                         "NOT READY — fix the problems listed (gc_name / listing_folder_id / the "
@@ -281,8 +289,14 @@ def _create_client_gc(template_n, gc_name, listing_folder_id, dry_run, members, 
         viber_send.open_chat(plan["client_number"])
         if not resume_gc:
             existing = viber_ui.existing_group_with(plan["client_number"])
-    except (viber_send.SendError, viber_ui.UIError):
+    except (viber_send.SendError, viber_ui.NotTheirChatError):
         pass
+    except viber_ui.UIError as exc:
+        # Their chat is open but the check failed. It would fail the same way after the intro
+        # (2026-12-26 and 2026-12-28: the client got the intro, then no GC), so stop here.
+        raise GCError(f"GC NOT CREATED — couldn't check {plan['client_number']}'s Groups in common: "
+                      f"{exc} Nothing was sent to the client. Report this and stop; do not "
+                      "retry.") from exc
     if existing:
         raise GCError(f"EXISTING CLIENT — GC NOT CREATED: {plan['client_number']} already shares a "
                       f"group with us ('{existing}'). Nothing was sent to the client. Send the new "
@@ -314,8 +328,8 @@ def _create_client_gc(template_n, gc_name, listing_folder_id, dry_run, members, 
         viber_send.open_chat(plan["client_number"])
         try:
             created = viber_ui.create_group_from_chat(
-                plan["gc_name"], members if members is not None else cfg["members"],
-                plan["client_number"], self_name=cfg.get("self", ""))
+                plan["gc_name"], members if members is not None else plan["members"],
+                plan["client_number"])
         except viber_ui.UIError as exc:
             raise GCError(f"GC NOT CREATED — {exc} — Report this to the staff member and stop; "
                           "do not retry.") from exc

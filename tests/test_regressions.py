@@ -1298,14 +1298,15 @@ def _run_gc_with_unknown_client(monkeypatch, fake):
     done = []
     plan = {"ready": True, "problems": [], "gc_name": "LORI-WH-(1200-1350SQM)-CAVITE",
             "done_reply": "DONE-LORI-WH-(1200-1350SQM)-CAVITE", "client_number": "+639531830814",
-            "client_viber_name": "Unknown", "intro_message_first": "", "client_message": "Name: Lori",
+            "members": [{"name": "Max Alpha", "number": "+639170000001"}],
+        "client_viber_name": "Unknown", "intro_message_first": "", "client_message": "Name: Lori",
             "listing": {"folder_id": "F"}, "templates_chat": "APG CLIENTS",
             "template_text": "Name: Lori\nViber: 09531830814"}
     monkeypatch.setattr(backends, "_backend", fake)
     monkeypatch.setattr(viber_ui.time, "sleep", lambda s: None)
     monkeypatch.setattr(viber_gc.time, "sleep", lambda s: None)
     monkeypatch.setattr(viber_gc, "plan_client_gc", lambda *a, **k: dict(plan))
-    monkeypatch.setattr(viber_gc, "_config", lambda: {"members": ["Max Alpha"], "self": ""})
+    monkeypatch.setattr(viber_gc, "_config", lambda: {"members": [{"name": "Max Alpha", "number": "+639170000001"}], "self": ""})
     monkeypatch.setattr(viber_gc, "client_name_from_chat", lambda number: "")  # no banner name
     monkeypatch.setattr(viber_gc, "_find_message", lambda text, screens=6: {"n": 7})
     monkeypatch.setattr(viber_send, "open_chat", lambda number: {"opened": number})
@@ -1369,14 +1370,14 @@ def test_add_participants_picker_is_the_side_panel_search_not_the_sidebar_one():
 
 
 def test_picker_rows_and_counter_come_from_the_side_panel_only():
-    from viber_ui import _invite_count, _panel_rows, picker_name_row
+    from viber_ui import _invite_count, _panel_rows, find_number_row
     search = ADD_PICKER[-1]
     obs = [{"text": "Arjee Alpha", "x": 80, "y": 300, "w": 90, "h": 16},     # a chat in the sidebar
            {"text": "Arjee Alpha", "x": 849, "y": 236, "w": 90, "h": 16},
            {"text": "+639704565482", "x": 849, "y": 257, "w": 110, "h": 16},
            {"text": "3/250", "x": 1046, "y": 926, "w": 32, "h": 14}]
     rows = _panel_rows(obs, search)
-    assert picker_name_row(rows, "Arjee AIpha")["x"] == 849   # OCR I/l folded
+    assert find_number_row(rows, "+639704565482")[0]["x"] == 849
     assert _invite_count([], rows) == 3
 
 
@@ -1414,9 +1415,10 @@ def test_existing_client_stops_before_any_group_is_made(monkeypatch):
     calls = []
     monkeypatch.setattr(viber_gc, "plan_client_gc", lambda *a, **k: {
         "ready": True, "problems": [], "gc_name": "VER-OS-(30SQM, MAKATI)", "client_number": "+639913518179",
+        "members": [{"name": "Max Alpha", "number": "+639170000001"}],
         "client_viber_name": "", "intro_message_first": "", "client_message": "Name: Ver",
         "listing": None, "templates_chat": "APG CLIENTS", "template_text": "Name: Ver"})
-    monkeypatch.setattr(viber_gc, "_config", lambda: {"members": ["Max Alpha"], "self": ""})
+    monkeypatch.setattr(viber_gc, "_config", lambda: {"members": [{"name": "Max Alpha", "number": "+639170000001"}], "self": ""})
     monkeypatch.setattr(viber_gc, "client_name_from_chat", lambda number: "")
     monkeypatch.setattr(viber_gc.viber_send, "open_chat", lambda number: {})
     monkeypatch.setattr(viber_gc.viber_send, "reply", lambda text: calls.append(text))
@@ -1439,10 +1441,11 @@ def test_existing_client_gets_no_intro_message(monkeypatch):
     sent, groups = [], []
     monkeypatch.setattr(viber_gc, "plan_client_gc", lambda *a, **k: {
         "ready": True, "problems": [], "gc_name": "RAY-CS-(130SQM, PASAY)", "client_number": "+639123098637",
+        "members": [{"name": "Max Alpha", "number": "+639170000001"}],
         "client_viber_name": "", "intro_message_first": "Hello po Ray! I'll be creating a GC...",
         "client_message": "Name: Ray", "listing": None, "templates_chat": "APG CLIENTS",
         "template_text": "Name: Ray"})
-    monkeypatch.setattr(viber_gc, "_config", lambda: {"members": ["Max Alpha"], "self": ""})
+    monkeypatch.setattr(viber_gc, "_config", lambda: {"members": [{"name": "Max Alpha", "number": "+639170000001"}], "self": ""})
     monkeypatch.setattr(viber_gc.viber_send, "open_chat", lambda number: {})
     monkeypatch.setattr(viber_gc.viber_send, "send_message", lambda *a, **k: sent.append(a))
     monkeypatch.setattr(viber_ui, "existing_group_with", lambda number: "REALYN-CS-(100-150SQM, MANDALUYONG)")
@@ -1966,11 +1969,11 @@ class PickerBackend:
 
 def test_tick_participant_reads_only_the_panel_and_waits_only_for_state(monkeypatch):
     import viber_ui
-    fake = PickerBackend()
+    fake = NumberPickerBackend()
     slept = _use(monkeypatch, fake)
-    viber_ui._tick_participant("Arjee Alpha")
-    assert fake.counter == 1 and fake.search_text == "Arjee Alpha"
-    assert fake.clicks[-1] == (1075, 150 + 10 + 6)                 # the row's select circle
+    viber_ui._tick_participant("+639275555803")
+    assert fake.counter == 1 and fake.search_text == "+639275555803"
+    assert fake.clicks[-1] == (1075, 170 + 8 - 15)                 # the row's select circle
     assert all(r == (740 / 1100, 90 / 967, 1.0, 1.0) for r in fake.regions)  # panel-only OCR
     assert sum(slept) < 1.0  # was 0.3 + 1.2 (search) + 1.0/0.5 polls
 
@@ -1978,10 +1981,10 @@ def test_tick_participant_reads_only_the_panel_and_waits_only_for_state(monkeypa
 def test_tick_participant_fails_loudly_when_the_counter_does_not_move(monkeypatch):
     import pytest
     import viber_ui
-    fake = PickerBackend(ticks=False)
+    fake = NumberPickerBackend(ticks=False)
     _use(monkeypatch, fake, fast_clock=True)
-    with pytest.raises(viber_ui.UIError, match="register"):
-        viber_ui._tick_participant("Arjee Alpha")
+    with pytest.raises(viber_ui.UIError, match=r"Sir Mark \(\+639275555803\).*register"):
+        viber_ui._tick_participant("+639275555803", "Sir Mark")
 
 
 def test_picker_search_retypes_a_dropped_first_letter(monkeypatch):
@@ -1989,8 +1992,7 @@ def test_picker_search_retypes_a_dropped_first_letter(monkeypatch):
     # was lost), then the retry fixed it. The first letter is now typed alone and checked.
     import viber_ui
 
-    class DropsFirst(PickerBackend):
-        CONTACTS = ["Mark Anthony Santos"]
+    class DropsFirst(NumberPickerBackend):
         dropped = False
 
         def type_into_focus(self, text):
@@ -2002,9 +2004,9 @@ def test_picker_search_retypes_a_dropped_first_letter(monkeypatch):
 
     fake = DropsFirst()
     _use(monkeypatch, fake, fast_clock=True)
-    viber_ui._tick_participant("Mark Anthony Santos")
-    assert fake.typed == ["M", "M", "ark Anthony Santos"]   # one pass, no full retype
-    assert fake.search_text == "Mark Anthony Santos" and fake.counter == 1
+    viber_ui._tick_participant("+639275555803")
+    assert fake.typed == ["+", "+", "639275555803"]   # one pass, no full retype
+    assert fake.search_text == "+639275555803" and fake.counter == 1
 
 
 class PanelBackend:
@@ -2271,7 +2273,7 @@ def test_create_group_from_chat_runs_on_polls_and_does_not_wait_for_the_foregrou
     fake = GroupFlowBackend()
     slept = _use(monkeypatch, fake, fast_clock=True)
     try:
-        out = viber_ui.create_group_from_chat("RAFAEL-WH-(300SQM, PASIG)", [], fake.NUMBER, self_name="Deign Alpha")
+        out = viber_ui.create_group_from_chat("RAFAEL-WH-(300SQM, PASIG)", [], fake.NUMBER)
         guard_done = fake.release.is_set()
     finally:
         fake.release.set()
@@ -3137,7 +3139,7 @@ def test_picker_clicks_its_search_again_when_typing_is_refused_for_lost_focus(mo
     import viber_ui
     from backends import OCRError
 
-    class LosesFocusOnce(PickerBackend):
+    class LosesFocusOnce(NumberPickerBackend):
         refused = False
 
         def type_into_focus(self, text):
@@ -3149,8 +3151,8 @@ def test_picker_clicks_its_search_again_when_typing_is_refused_for_lost_focus(mo
 
     fake = LosesFocusOnce()
     _use(monkeypatch, fake, fast_clock=True)
-    viber_ui._tick_participant("Arjee Alpha")
-    assert fake.search_text == "Arjee Alpha" and fake.counter == 1
+    viber_ui._tick_participant("+639275555803")
+    assert fake.search_text == "+639275555803" and fake.counter == 1
     assert len([c for c in fake.clicks if c == (930, 75)]) == 2  # the search box, clicked twice
 
 
@@ -3283,7 +3285,8 @@ def test_require_open_chat_accepts_a_number_from_the_unsaved_banner(monkeypatch)
 
 ARCELI = {"ready": True, "problems": [], "gc_name": "ARCELI-CS-(21-33SQM, NORTH CALOOCAN)",
           "done_reply": "DONE-ARCELI-CS-(21-33SQM, NORTH CALOOCAN)", "client_number": "+639059695863",
-          "client_viber_name": "Arceli", "client_message": "Name: Arceli",
+          "members": [{"name": "Max Alpha", "number": "+639170000001"}],
+        "client_viber_name": "Arceli", "client_message": "Name: Arceli",
           "intro_message_first": "Hello po Arceli! I'm the admin of Alpha Premier Realty.",
           "listing": {"folder_id": "F"}, "templates_chat": "APG CLIENTS",
           "template_text": "Name: Arceli\nViber: 09059695863"}
@@ -3299,7 +3302,7 @@ def _gc_flow(monkeypatch, plan=ARCELI, mine=(), create=None, listing=None):
     acts = []
     monkeypatch.setattr(viber_gc.time, "sleep", lambda s: None)
     monkeypatch.setattr(viber_gc, "plan_client_gc", lambda *a, **k: dict(plan, problems=list(plan["problems"])))
-    monkeypatch.setattr(viber_gc, "_config", lambda: {"members": ["Max Alpha"], "self": ""})
+    monkeypatch.setattr(viber_gc, "_config", lambda: {"members": [{"name": "Max Alpha", "number": "+639170000001"}], "self": ""})
     monkeypatch.setattr(viber_gc, "client_name_from_chat", lambda number: "")
     monkeypatch.setattr(viber_gc, "_find_message", lambda text, screens=6: {"n": 1})
     monkeypatch.setattr(viber_send, "open_chat", lambda number: {})
@@ -3443,7 +3446,7 @@ def test_batch_run_makes_the_gc_for_the_template_it_found_not_whatever_is_at_n_n
     real_plan = viber_gc.plan_client_gc
     _gc_flow(monkeypatch)
     monkeypatch.setattr(viber_gc, "plan_client_gc", real_plan)
-    monkeypatch.setattr(viber_gc, "_config", lambda: {"members": ["Max Alpha"], "self": "",
+    monkeypatch.setattr(viber_gc, "_config", lambda: {"members": [{"name": "Max Alpha", "number": "+639170000001"}], "self": "",
                                                       "templates_chat": "APG CLIENTS"})
 
     def messages(_els):
@@ -3664,7 +3667,7 @@ class NumberPickerBackend(PickerBackend):
         if self.SEARCH[0] <= x <= self.SEARCH[2] and self.SEARCH[1] <= y <= self.SEARCH[3]:
             self.focus = "search"
         circle_y = (self.NAME_Y + self.LINE_H + self.NUMBER_Y) / 2   # between the two lines
-        if self.rows() and abs(x - self.CIRCLE_X) <= 9 and abs(y - circle_y) <= 9:
+        if self.ticks and self.rows() and abs(x - self.CIRCLE_X) <= 9 and abs(y - circle_y) <= 9:
             self.counter += 1
 
 
@@ -3676,12 +3679,6 @@ def test_tick_participant_given_as_a_number_clicks_the_circle_above_the_number_l
     assert fake.counter == 1
     x, y = fake.clicks[-1]
     assert x == 1075 and y < fake.NUMBER_Y                         # the circle, not under the number
-
-
-def test_is_phone_number():
-    from viber_ui import _is_phone_number
-    assert _is_phone_number("+639275555803") and _is_phone_number("0927 555 5803")
-    assert not _is_phone_number("Max Alpha") and not _is_phone_number("Alpha Premier Group")
 
 
 def test_greet_with_mention_refuses_when_another_chat_is_open(monkeypatch):
@@ -3952,3 +3949,160 @@ def test_the_mention_check_never_clicks_outside_our_own_text(monkeypatch):
     _use(monkeypatch, fake)
     assert viber_ui.mention_opens_number("Ana", "+639171234567") is None
     assert fake.clicked == []
+
+
+# --- 2026-12-28: a client GC stopped after the intro with "Couldn't open the chat's info panel",
+# with the panel open (also 2026-12-26). An unsaved number's page has three icons on its name row
+# (photo, add contact, star) and no pencil; only a pencil + star pair counted as the main page.
+# Positions below are from the live app (1101 x 819).
+
+def _icon(x, y):
+    return _ui("Button", "IconButton", [x - 10, y - 10, x + 10, y + 10])
+
+
+def _page_row(name, y):
+    return _ui("Button", "MainPageButton", [793, y - 20, 1093, y + 20], name=name)
+
+
+INFO_PANEL = _ui("Pane", "SideBarContent", [793, 31, 1093, 811])
+UNSAVED_PAGE = [INFO_PANEL, _icon(1069, 55), _icon(1003, 255), _icon(1035, 255), _icon(1067, 255),
+                _page_row("Remix photo", 313), _page_row("Participants", 620),
+                _page_row("Add to groups", 668), _page_row("Groups in common", 716)]
+GROUP_PAGE = [INFO_PANEL, _icon(1069, 55), _icon(1035, 255), _icon(1067, 255),
+              _page_row("Reminders", 364), _page_row("Participants", 564)]
+
+
+def test_an_unsaved_numbers_info_page_is_recognised_and_has_no_pencil():
+    import viber_ui
+    assert viber_ui.on_info_main_page(UNSAVED_PAGE)
+    assert viber_ui.groups_in_common_row(UNSAVED_PAGE)["rect"][1] == 696
+    assert viber_ui.name_edit_button(UNSAVED_PAGE) is None        # never click "add contact" as ✎
+    assert viber_ui.on_info_main_page(GROUP_PAGE)
+    assert viber_ui.name_edit_button(GROUP_PAGE)["rect"][0] == 1025
+    assert not viber_ui.on_info_main_page([INFO_PANEL, _icon(805, 51)])   # a sub-page
+    assert not viber_ui.on_info_main_page([])
+
+
+class UnsavedGroupBackend(GroupFlowBackend):
+    """GroupFlowBackend whose 1:1 info page has the unsaved number's three icons."""
+    ADD_CONTACT = [815, 150, 825, 170]
+
+    def elements(self):
+        els = super().elements()
+        if self.page == "main":
+            els.append(_ui("Button", "IconButton", self.ADD_CONTACT))
+        return els
+
+
+def test_group_is_created_from_an_unsaved_numbers_chat(monkeypatch):
+    import viber_ui
+    fake = UnsavedGroupBackend()
+    fake.release.set()
+    _use(monkeypatch, fake, fast_clock=True)
+    out = viber_ui.create_group_from_chat("RAFAEL-WH-(300SQM, PASIG)", [], fake.NUMBER)
+    assert out["created"] and out["renamed"]
+
+
+def test_an_unrecognised_panel_page_says_what_is_in_it(monkeypatch):
+    import pytest
+    import viber_ui
+
+    class Odd(PanelBackend):
+        def elements(self):
+            return [_ui("Pane", "SideBarContent", self.PANEL), _ui("Button", "NewThing", self.ROW, name="Surprise")]
+    _use(monkeypatch, Odd(), fast_clock=True)
+    with pytest.raises(viber_ui.UIError, match="is open.*NewThing 'Surprise'"):
+        viber_ui._info_main_page()
+
+
+def test_a_failed_groups_in_common_check_stops_before_the_intro(monkeypatch):
+    # The check failed before the intro too, but every UIError was ignored there: the client was
+    # told a GC was coming, then the same check failed again and no GC was made.
+    import pytest
+    import viber_gc
+    import viber_ui
+
+    def fails(number):
+        raise viber_ui.UIError("Couldn't open the chat's info panel.")
+    acts = _gc_flow(monkeypatch)
+    monkeypatch.setattr(viber_ui, "existing_group_with", fails)
+    with pytest.raises(viber_gc.GCError, match="Nothing was sent to the client"):
+        viber_gc.create_client_gc(1)
+    assert acts == []
+
+    def not_open(number):  # a brand-new number: the intro makes the chat, the check runs after it
+        raise viber_ui.NotTheirChatError("The open chat isn't theirs.")
+    monkeypatch.setattr(viber_ui, "existing_group_with", not_open)
+    viber_gc.create_client_gc(1)
+    assert acts[:2] == ["intro", "group"]
+
+
+# --- 2026-12-28: a colleague renamed themselves on Viber, so
+# the name in gc_members.json found nobody in the picker. Members are picked by number only.
+
+def test_a_member_who_changed_their_viber_name_is_still_ticked(monkeypatch):
+    import viber_ui
+
+    class Renamed(NumberPickerBackend):
+        CONTACTS = [("brand new name", "+639170000001")]
+    fake = Renamed()
+    _use(monkeypatch, fake, fast_clock=True)
+    viber_ui._tick_participant("+639170000001", "Max Alpha")
+    assert fake.counter == 1 and "Max" not in "".join(fake.typed)
+
+
+def test_a_namesake_is_never_ticked(monkeypatch):
+    # The number search doesn't take, so the name above the number is searched. Only a row with
+    # the number may be ticked, and here that search lists just another person of that name.
+    import pytest
+    import viber_ui
+
+    class Namesake(NumberPickerBackend):
+        def rows(self):
+            if self.search_text.startswith("+"):
+                return [("Sir Mark", "+639275555803")]
+            return [("Sir Mark", "+639179999999")] if self.search_text else []
+
+        def click_at(self, x, y, button="left", double=False):
+            before = self.counter
+            super().click_at(x, y, button, double)
+            if self.search_text.startswith("+"):
+                self.counter = before
+    fake = Namesake()
+    _use(monkeypatch, fake, fast_clock=True)
+    with pytest.raises(viber_ui.UIError, match="didn't register"):
+        viber_ui._tick_participant("+639275555803")
+    assert fake.search_text == "Sir Mark" and fake.counter == 0
+
+
+def test_gc_members_are_resolved_to_numbers():
+    from viber_gc_logic import gc_members
+    cfg = {"self": "Me Alpha", "members": [
+        {"name": "Max Alpha", "number": "0917 000 0001"}, "+639170000002", "Rosa Alpha", "Me Alpha",
+        "Ben Alpha", {"name": "Bad", "number": "123"}]}
+    members, missing = gc_members(cfg, {"rosa alpha": "+639170000003"})
+    assert members == [{"name": "Max Alpha", "number": "+639170000001"}, {"name": "", "number": "+639170000002"},
+                       {"name": "Rosa Alpha", "number": "+639170000003"}]
+    assert missing == ["Ben Alpha", "Bad"]
+    assert gc_members({"self": "09170000002", "members": ["+639170000002"]}, {}) == ([], [])
+
+
+def test_a_member_without_a_number_stops_the_gc_before_the_intro(monkeypatch):
+    import pytest
+    import viber_gc
+    import viber_send
+    import viber_ui
+
+    real_plan = viber_gc.plan_client_gc
+    acts = _gc_flow(monkeypatch)
+    monkeypatch.setattr(viber_gc, "plan_client_gc", real_plan)
+    monkeypatch.setattr(viber_gc, "_config", lambda: {"members": ["Max Alpha"], "self": ""})
+    monkeypatch.setattr(viber_send, "load_contacts", lambda: {})
+    monkeypatch.setattr(viber_gc, "gc_exists", lambda name: (False, False))
+    monkeypatch.setattr(viber_ui, "_messages", lambda els: [])
+    monkeypatch.setattr(viber_ui, "_backend", lambda: type("B", (), {"elements": lambda self: []})())
+    template = ("Name: Arceli\nViber: 09059695863\nType of Property: Commercial Space\n"
+                "Preferred SQM: 21-33 sqm\nPreferred Location: North Caloocan")
+    with pytest.raises(viber_gc.GCError, match="NO PHONE NUMBER for Max Alpha"):
+        viber_gc.create_client_gc(1, template_text=template)
+    assert acts == []

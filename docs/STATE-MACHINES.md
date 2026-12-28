@@ -63,6 +63,7 @@ into that GC and nowhere else; a rerun continues, never repeats.
 | From | Event | Guard | To | Side effects | Code |
 | --- | --- | --- | --- | --- | --- |
 | Planned | run | client shares a group ("Groups in common") | EXISTING CLIENT, nothing sent | | 258-270 |
+| Planned | run | a member has no number, or the Groups in common check fails (I21, I22) | Stopped (GCError), nothing sent | | `_create_client_gc` |
 | Planned | run | intro not done ∧ not in the 1:1 chat | IntroSent | `send_message`, mark intro | 271-282 |
 | IntroSent | tick each staff member | row re-read after the panel settles, before every click | IntroSent (N+1 selected) | `_tick_participant` (I20) | viber_ui |
 | IntroSent | Save in Add participants | group appears | GroupMade | mark group=name | 293-310 |
@@ -457,6 +458,32 @@ invalid state before the fix.
 - **Tests:** `test_tick_participant_waits_for_the_selected_strip_to_slide_in`,
   `test_tick_participant_rereads_the_rows_before_its_second_click`,
   `test_tick_participant_falls_back_to_the_display_name`.
+
+### I21. An unsaved client's info panel wasn't recognised (impact 1). Fixed.
+
+- An unsaved number's info page has three icons on its name row (photo, add contact, star) and
+  no pencil. `_info_main_page` knew the page only by a pencil + star pair, so with the panel open it
+  raised "Couldn't open the chat's info panel" (2026-12-26 and 2026-12-28). The same check runs
+  before the intro, but every `UIError` was ignored there: the client got the intro, then no GC.
+- **Fix:** `on_info_main_page` goes by the page's rows (`MainPageButton`, "Groups in common"); the
+  pencil is only looked for when renaming. Before the intro only `NotTheirChatError` (their chat
+  isn't open yet) is ignored; any other failure stops with nothing sent. An unrecognised page's
+  error lists the buttons in it.
+- **Tests:** `test_an_unsaved_numbers_info_page_is_recognised_and_has_no_pencil`,
+  `test_group_is_created_from_an_unsaved_numbers_chat`,
+  `test_an_unrecognised_panel_page_says_what_is_in_it`,
+  `test_a_failed_groups_in_common_check_stops_before_the_intro`.
+
+### I22. Members were picked by Viber name (impact 2). Fixed.
+
+- A colleague renamed themselves, so their name in gc_members.json found nobody in the picker; a
+  name can also match someone else. I20's fallback searched and ticked by display name too.
+- **Fix:** members resolve to numbers before anything is sent (`logic.gc_members`; one without a
+  number is a plan problem), and only the picker row showing that number is ticked. I20's fallback
+  still filters the list by the name shown, but the row must show the number.
+- **Tests:** `test_a_member_who_changed_their_viber_name_is_still_ticked`,
+  `test_a_namesake_is_never_ticked`, `test_gc_members_are_resolved_to_numbers`,
+  `test_a_member_without_a_number_stops_the_gc_before_the_intro`.
 
 ### Checked, not bugs
 

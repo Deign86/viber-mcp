@@ -153,7 +153,7 @@ def test_gc_plan_uses_the_linked_listing(monkeypatch):
     import viber_send
     import viber_ui
 
-    monkeypatch.setattr(viber_gc, "_config", lambda: {"members": ["Max Alpha"], "self": "", "templates_chat": "APG CLIENTS"})
+    monkeypatch.setattr(viber_gc, "_config", lambda: {"members": ["+639170000001"], "self": "", "templates_chat": "APG CLIENTS"})
     monkeypatch.setattr(viber_drive, "_property_folders", lambda: [dict(f) for f in FOLDERS])
     monkeypatch.setattr(viber_drive, "website_url", lambda folder_id: "")
     monkeypatch.setattr(viber_ui, "_backend", lambda: type("B", (), {"elements": lambda self: []})())

@@ -30,6 +30,10 @@ class UIError(Exception):
     """Raised when a UI action can't be carried out safely."""
 
 
+class NotTheirChatError(UIError):
+    """The open chat isn't the number's own 1:1 chat, so nothing about them can be read from it."""
+
+
 def _backend():
     return get_backend()
 
@@ -892,11 +896,6 @@ def _panel_region(search: dict):
     return (search["rect"][0] - 40, search["rect"][3], None, None)
 
 
-def picker_name_row(rows: list[dict], name: str):
-    """The picker row whose name line is exactly `name` (OCR look-alikes folded), or None."""
-    return next((o for o in rows if _norm(o["text"]) == _norm(name)), None)
-
-
 def _compose_text(elements: list[dict]) -> str:
     return next((e["text"] for e in elements if e["type"] == "Edit"
                  and e["class"].startswith("QQuickTextEdit")), "")
@@ -952,11 +951,6 @@ def _panel_search_type(name: str) -> dict:
     raise UIError(f"Couldn't type '{name}' into the Add participants search; nothing was saved.")
 
 
-def _is_phone_number(name: str) -> bool:
-    """A picker member written as a phone number ("+639275555803", "0927 555 5803")."""
-    return bool(re.fullmatch(r"\+?[\d\s()-]{7,}", name.strip()))
-
-
 def _line_above(rows: list[dict], line: dict):
     """The OCR line just above `line` in the same picker row (its name line), or None."""
     above = [o for o in rows if o["y"] < line["y"] and line["y"] - o["y"] < line["h"] * 3
@@ -973,8 +967,9 @@ def _settle(b) -> None:
         still()
 
 
-def _locate_row(b, name: str, search: dict, timeout: float = 3.0):
-    """Fresh (search box, panel region, OCR rows, matching row) for `name`. The search box is
+def _locate_row(b, number: str, search: dict, timeout: float = 3.0):
+    """Fresh (search box, panel region, OCR rows, `number`'s row) of the picker. Only the number
+    line identifies a row: people rename themselves on Viber, and two can share a name. The search box is
     re-read from the UI tree each time, so a strip inserted above it since the last read moves
     the region and the rows with it instead of leaving the click on the old spot."""
     picker = add_participants_picker(b.elements())
@@ -985,20 +980,20 @@ def _locate_row(b, name: str, search: dict, timeout: float = 3.0):
     deadline = time.time() + timeout
     while True:  # results can render a moment late
         rows = _panel_rows(_ocr_px(region), search)
-        hit = picker_name_row(rows, name)
-        if hit is None and _is_phone_number(name):
-            hit = find_number_row(rows, name)[0]  # OCR slips in the digits (O/0, I/1)
+        hit = find_number_row(rows, number)[0]
         if hit or time.time() >= deadline:
             return search, region, rows, hit
         time.sleep(0.25)
 
 
-def _tick_participant(name: str, _by_name_fallback: bool = True) -> None:
-    """Search the Add participants picker for `name` and tick its row."""
+def _tick_participant(number: str, label: str = "", _query: str = "") -> None:
+    """Tick the Add participants row that shows `number`. `label` (the staff list's name for
+    them) is only for error messages. `_query` is what to search for when the number search
+    didn't work; the row must show `number` all the same."""
     b = _backend()
-    search = _panel_search_type(name)
+    who = f"{label} ({number})" if label else number
+    search = _panel_search_type(_query or number)
     _settle(b)
-    is_number = _is_phone_number(name)
     before = after = None
     display_name = None
     # 2026-12-20: Sir Mark (+639275555803) never ticked, twice. After the first contact is ticked
@@ -1006,21 +1001,20 @@ def _tick_participant(name: str, _by_name_fallback: bool = True) -> None:
     # so a point worked out from an earlier read lands in empty space. Every click attempt now
     # re-reads the box and the rows first.
     for attempt in range(3):  # the circle, the circle again from a fresh read, the name line
-        search, region, rows, hit = _locate_row(b, name, search)
+        search, region, rows, hit = _locate_row(b, number, search)
         if hit is None:
             if attempt:
                 break
-            raise UIError(f"Couldn't find '{name}' in the Add participants list; nothing was saved.")
+            raise UIError(f"Couldn't find '{who}' in the Add participants list; nothing was saved.")
         count = _invite_count([], rows)
         if before is None:
             before = count
-        # A member given as a number (e.g. "+639275555803") matches the row's NUMBER line, which
-        # sits under the name line: the select circle is above it, and the number text itself
-        # doesn't tick (2026-11-28: Sir Mark's number never ticked, so every client GC failed at him).
-        name_line = _line_above(rows, hit) if is_number else None
+        # The number line sits under the name line: the select circle is above it, and the number
+        # text itself doesn't tick (2026-11-28: every client GC failed at Sir Mark's number).
+        name_line = _line_above(rows, hit)
         if name_line is not None:
             display_name = name_line["text"]
-        point = (select_circle_point([], hit, is_number, search=search) if attempt < 2
+        point = (select_circle_point([], hit, True, search=search) if attempt < 2
                  else _ocr_center(name_line or hit))
         b.click_at(*point)
         after = before
@@ -1031,11 +1025,14 @@ def _tick_participant(name: str, _by_name_fallback: bool = True) -> None:
             if before is None or after is None or after == before + 1:
                 return
         _settle(b)
-    # Ticking the row found by its display name worked by hand when the number search didn't.
-    if is_number and display_name and _by_name_fallback and _norm(display_name) != _norm(name):
-        _tick_participant(display_name, _by_name_fallback=False)
-        return
-    raise UIError(f"Ticking '{name}' didn't register (selected {before} → {after}); nothing was saved.")
+    # Searching the name shown above the number worked by hand when the number search didn't.
+    # The name only filters the list: the row ticked is still the one with the number.
+    if display_name and not _query and not is_placeholder_name(display_name):
+        try:
+            return _tick_participant(number, label, _query=display_name)
+        except UIError:
+            pass  # report the number's own failure: this was only another way to list the row
+    raise UIError(f"Ticking '{who}' didn't register (selected {before} → {after}); nothing was saved.")
 
 
 def side_panel_back_point(elements: list[dict]):
@@ -1059,8 +1056,8 @@ def _close_side_panel_page() -> None:
     if point:
         b.click_at(*point)
         b.wait_still()  # the page slides; a UIA walk during that costs ~1 s
-        # Back lands on the panel's main page (pencil showing) or closes the panel.
-        _poll(lambda: name_edit_button(els := b.elements()) is not None or _side_panel(els) is None,
+        # Back lands on the panel's main page or closes the panel.
+        _poll(lambda: on_info_main_page(els := b.elements()) or _side_panel(els) is None,
               timeout=1.2)
 
 
@@ -1080,6 +1077,29 @@ def name_edit_button(elements: list[dict]):
     return None
 
 
+def groups_in_common_row(elements: list[dict]):
+    """The info panel main page's "Groups in common" button (1:1 chats only), or None."""
+    panel = _side_panel(elements)
+    if panel is None:
+        return None
+    return next((e for e in elements if e["type"] == "Button" and e["name"].strip() == "Groups in common"
+                 and e["rect"][0] >= panel["rect"][0]), None)
+
+
+def on_info_main_page(elements: list[dict]) -> bool:
+    """Is the info panel's main page showing? Its rows (`MainPageButton`: Reminders, Files,
+    Participants, …) are on every chat's page; the icons on the name row aren't the same: a group
+    has pencil + star, an unsaved number photo + add contact + star. Going by the pencil pair, that
+    page was taken for a sub-page, and every such client's GC stopped after the intro with
+    "Couldn't open the chat's info panel" (2026-12-26 and 2026-12-28)."""
+    panel = _side_panel(elements)
+    if panel is None:
+        return False
+    return (name_edit_button(elements) is not None or groups_in_common_row(elements) is not None
+            or any(e["class"].startswith("MainPageButton") and e["rect"][0] >= panel["rect"][0]
+                   for e in elements))
+
+
 def rename_field(elements: list[dict], pencil: dict):
     """The group-name box the pencil opens: an edit level with the pencil, left of it."""
     py = _mid(pencil["rect"])[1]
@@ -1093,7 +1113,7 @@ def _info_main_page() -> list[dict]:
     b = _backend()
     for _ in range(4):
         els = b.elements()
-        if name_edit_button(els):
+        if on_info_main_page(els):
             return els
         if _side_panel(els):
             _close_side_panel_page()  # on a sub-page (picker, Participants, ...): go back
@@ -1103,8 +1123,18 @@ def _info_main_page() -> list[dict]:
             raise UIError("Couldn't find the chat's info button.")
         b.click_at(*_mid(info["rect"]))
         b.wait_still()  # the panel slides in
-        _poll(lambda: name_edit_button(b.elements()) is not None, timeout=2.0)
-    raise UIError("Couldn't open the chat's info panel.")
+        _poll(lambda: on_info_main_page(b.elements()), timeout=2.0)
+    els = b.elements()
+    if on_info_main_page(els):
+        return els
+    panel = _side_panel(els)
+    if panel is None:
+        raise UIError("Couldn't open the chat's info panel.")
+    # Say what is there: without it, two failures (2026-12-26, -28) left nothing to go on.
+    shown = [f"{e['class']} {e['name'].strip()!r} {e['rect']}" for e in els
+             if e["type"] == "Button" and e["rect"][0] >= panel["rect"][0]]
+    raise UIError("The chat's side panel is open, but its main page wasn't recognised "
+                  f"(buttons in it: {'; '.join(shown) or 'none'}).")
 
 
 def _rename_open_chat(gc_name: str, expect: str = "") -> None:
@@ -1322,14 +1352,14 @@ def _groups_in_common() -> list[str]:
     """Groups the open 1:1 chat's contact already shares with us (info panel → Groups in common)."""
     b = _backend()
     els = _info_main_page()
-    row = next((e for e in els if e["type"] == "Button" and e["name"].strip() == "Groups in common"), None)
+    row = groups_in_common_row(els)
     if row is None:
         raise UIError("Couldn't open the chat's 'Groups in common'; nothing was created.")
     b.click_at(*_mid(row["rect"]))
     # The sub-page slides over the main page (its pencil goes) and its list fades in: wait for
     # the screen to settle, then confirm with one walk.
     b.wait_still()
-    els = _poll(lambda: els if name_edit_button(els := b.elements()) is None else None, timeout=1.5)
+    els = _poll(lambda: els if not on_info_main_page(els := b.elements()) else None, timeout=1.5)
     panel = _side_panel(els or b.elements())
     region = (panel["rect"][0], 0, None, None) if panel else None
     texts = [o["text"] for o in _ocr_px(region) if panel and o["x"] >= panel["rect"][0]]
@@ -1339,21 +1369,21 @@ def _groups_in_common() -> list[str]:
 
 def existing_group_with(client_number: str) -> str | None:
     """The first group `client_number` already shares with us, checked from their OPEN 1:1 chat
-    (info panel → Groups in common); None if none. Raises UIError when the open chat isn't their
-    1:1 chat (e.g. a brand-new number whose chat didn't open), so the caller can decide."""
+    (info panel → Groups in common); None if none. Raises NotTheirChatError when the open chat
+    isn't their 1:1 chat (e.g. a brand-new number whose chat didn't open), so the caller can
+    decide, and a plain UIError when it is but the check itself failed."""
     b = _backend()
     chat = next((e for e in b.elements() if e["class"] == "StackView"), None)
     if not is_one_to_one_with(_ocr_px(), client_number, (chat["rect"][1] + 72) if chat else 140):
-        raise UIError(f"The open chat isn't {client_number}'s 1:1 chat.")
+        raise NotTheirChatError(f"The open chat isn't {client_number}'s 1:1 chat.")
     shared = _groups_in_common()
     return shared[0] if shared else None
 
 
-def create_group_from_chat(gc_name: str, members: list[str], client_number: str,
-                           self_name: str = "") -> dict:
+def create_group_from_chat(gc_name: str, members: list[dict], client_number: str) -> dict:
     """Create the client's group from their OPEN 1:1 chat: header "Add participants" (the client is
-    already ticked) → tick `members` → Save → rename to `gc_name`. Message the client first so the
-    chat exists. Leaves the new group open."""
+    already ticked) → tick `members` ({"name", "number"}, picked by number only) → Save → rename
+    to `gc_name`. Message the client first so the chat exists. Leaves the new group open."""
     b = _backend()
     for attempt in range(2):
         els, obs = b.elements(), _ocr_px()
@@ -1387,10 +1417,8 @@ def create_group_from_chat(gc_name: str, members: list[str], client_number: str,
     added = []
     try:
         for member in members:
-            if self_name and _norm(member) == _norm(self_name):
-                continue  # the creator is in the group automatically
-            _tick_participant(member)
-            added.append(member)
+            _tick_participant(member["number"], member.get("name", ""))
+            added.append(member.get("name") or member["number"])
     except UIError:
         _close_side_panel_page()  # leave without saving: nothing is created
         raise

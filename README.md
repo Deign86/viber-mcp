@@ -186,7 +186,10 @@ template handled for later scans.
 
 It stops and reports (never retries) when the name is uncertain, several active listings match,
 the listing is SOLD, or the number has no Viber account. Copy
-`gc_members.example.json` to `gc_members.json` (git-ignored) and list the staff to add; `"self"` is
+`gc_members.example.json` to `gc_members.json` (git-ignored) and list the staff to add, each with their
+phone number: they're picked by number only, so a changed Viber name doesn't matter (`"name"` is just a
+label; a bare name works only if `contacts.json` has its number). A member without a number stops
+the run before anything is sent; `"self"` is
 the PC's own Viber name, which is skipped because the creator is added automatically.
 
 ## Tools

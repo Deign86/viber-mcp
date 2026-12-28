@@ -269,7 +269,7 @@ def test_staff_names_without_the_members_file(tmp_path, monkeypatch):
     monkeypatch.setattr(viber_gc, "CONFIG", tmp_path / "missing.json")
     assert viber_gc.staff_names() == []
     cfg = tmp_path / "gc_members.json"
-    cfg.write_text('{"self": "Me Alpha", "members": ["Rosa Alpha", "Ben Alpha"]}', encoding="utf-8")
+    cfg.write_text('{"self": "Me Alpha", "members": [{"name": "Rosa Alpha", "number": "+639170000001"}, "Ben Alpha"]}', encoding="utf-8")
     monkeypatch.setattr(viber_gc, "CONFIG", cfg)
     assert viber_gc.staff_names() == ["Rosa Alpha", "Ben Alpha", "Me Alpha"]
 
