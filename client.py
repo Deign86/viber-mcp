@@ -38,6 +38,11 @@ IMAGE_DIR = Path(tempfile.gettempdir()) / "viber-mcp-images"
 async def _run(argv: list[str]) -> None:
     # Launch the server in-process over stdio using the same interpreter (uv run).
     params = StdioServerParameters(command=sys.executable, args=[SERVER])
+
+    async def open_title(session) -> str:
+        """The open chat's name, for the writers that must be told which chat they go to."""
+        info = await session.call_tool("current_chat", {})
+        return json.loads(info.content[0].text)["title"]
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as session:
             init = await session.initialize()
@@ -63,9 +68,9 @@ async def _run(argv: list[str]) -> None:
                     "send_message", {"to": to, "text": text, "dry_run": dry}
                 )
             elif cmd == "draft":
-                result = await session.call_tool("put_draft", {"text": rest[0]})
+                result = await session.call_tool("put_draft", {"text": rest[0], "expect_chat": await open_title(session)})
             elif cmd == "reply":
-                result = await session.call_tool("reply", {"text": rest[0]})
+                result = await session.call_tool("reply", {"text": rest[0], "expect_chat": await open_title(session)})
             elif cmd == "search":
                 result = await session.call_tool("search_and_open", {"name": rest[0]})
             elif cmd == "note":

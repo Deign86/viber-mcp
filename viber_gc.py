@@ -105,6 +105,15 @@ def staff_names() -> list[str]:
     return [n for n in names if isinstance(n, str) and n.strip()]
 
 
+def staff_numbers() -> list[str]:
+    """The colleagues' numbers from gc_members.json, or [] when the file isn't set up."""
+    try:
+        members = _config().get("members") or []
+    except (GCError, OSError, ValueError):
+        return []
+    return [str(m["number"]) for m in members if isinstance(m, dict) and m.get("number")]
+
+
 def _template(n: int) -> str:
     msg = viber_ui._message(n)
     if msg["kind"] != "text" or not msg["text"]:
@@ -193,6 +202,14 @@ def plan_client_gc(template_n: int, gc_name: str = "", listing_folder_id: str = 
                         "creating a duplicate.")
     if moved and cfg.get("templates_chat"):
         viber_send.search_and_open(cfg["templates_chat"])  # put the templates chat back
+
+    if listing and not problems:
+        # Before the group exists: found at the listing step, it would leave the GC half made.
+        try:
+            if bad := viber_drive.client_text_problem(viber_drive.get_listing(listing["folder_id"]), name):
+                problems.append(bad)
+        except viber_drive.DriveError as exc:
+            problems.append(f"The listing can't be sent: {exc}")
 
     members, missing = logic.gc_members(cfg, viber_send.load_contacts())
     if missing and not exists:  # an existing GC gets no members, only the "existing client" reply

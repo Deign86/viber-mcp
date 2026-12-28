@@ -19,6 +19,7 @@ import time
 
 import viber_config as config
 import viber_ocr
+import viber_rules
 from backends import get_backend
 
 backend = get_backend()
@@ -185,8 +186,8 @@ def current_chat() -> dict:
 
 
 def require_open_chat(expect: str) -> dict:
-    """Refuse (SendError) unless the open chat's header is `expect`: a chat/contact name (prefix
-    tolerant, OCR look-alikes folded, so the name passed to search_and_open works) or a number.
+    """Refuse (SendError) unless the open chat's header is `expect`: a number, or the chat's full
+    name (OCR look-alikes folded; part of a name isn't enough: "Mark" is not "Mark Santos").
     Empty `expect` checks nothing. Returns current_chat(). The guard for every tool that acts on
     \"the open chat\": the staff member may have switched chats, a viber:// link may not have
     navigated, or a new post may have pulled another chat to the front."""
@@ -208,8 +209,11 @@ def require_open_chat(expect: str) -> dict:
             return info
     shown = f"'{info['title']}'" + (f" ({info['subtitle']})" if info["subtitle"] else "") if info["open"] \
         else "no chat"
+    hint = ""
+    if info["open"] and _title_is(info["title"], expect, loose=True):
+        hint = " The names are only similar: if this is the right chat, pass its full name or number."
     raise SendError(f"The open chat is {shown}, not '{expect}'. Nothing was sent — open the right "
-                    "chat first (search_and_open) and try again.")
+                    f"chat first (search_and_open) and try again.{hint}")
 
 
 def header_lines(obs: list[dict], header_bottom: float) -> list[str]:
@@ -254,8 +258,8 @@ def _chat_before_navigating(band: tuple[float, float]) -> frozenset | None:
 def chat_confirmed(obs: list[dict], number: str, name: str | None, header_bottom: float) -> bool:
     """Strong evidence that the open chat is `number`/`name`'s: the number in the chat header
     (a saved contact's chat shows it under the name; an unsaved number IS the title), the
-    "<Name> +63… is not in your contact list" banner, or the header title matching `name`
-    (prefix-tolerant: group titles are truncated). Nothing in the sidebar or the messages counts
+    "<Name> +63… is not in your contact list" banner, or the header title being `name`
+    (`_title_is`: a cut-off client GC name counts, a longer or shorter name doesn't). Nothing in the sidebar or the messages counts
     — the contact's name in the chat list, the compose placeholder, or their number inside a
     message used to confirm the wrong chat."""
     want_digits = _digits(number or "")[-9:]
@@ -271,12 +275,30 @@ def _fold_name(s: str) -> str:
     return _ocr_fold(re.sub(r"[^a-z0-9]", "", s.lower()))
 
 
-def _title_is(text: str, name: str) -> bool:
-    """Is OCR'd header line `text` the title `name`? Equal after folding, or one a prefix of the
-    other (titles are truncated; 4+ characters read). A "~" in `name` (a placeholder GC name's
-    blank SQM, "CE-WH-(~, TAYTAY)") stands for the 0-2 characters OCR makes of it ("-", "e")."""
+def _ends_in_dots(shown: str) -> bool:
+    return shown.rstrip().endswith(("..", "…"))
+
+
+def _is_cut_gc(shown: str, dots_needed: bool) -> bool:
+    """Is `shown` a client GC's name that Viber cut off after "NAME-TYPE-("? A whole one ends in
+    ")", so without it the name was cut even when OCR missed the dots."""
+    return (viber_rules.is_client_gc(shown) and "(" in shown and not shown.rstrip().endswith(")")
+            and (_ends_in_dots(shown) or not dots_needed))
+
+
+def _title_is(text: str, name: str, loose: bool = False) -> bool:
+    """Is OCR'd header line `text` the title `name`? Equal after folding. Only a client GC's name may
+    also be cut off (`_is_cut_gc`): its first part already holds the client, type and size. A person's
+    never, however long: any prefix used to count, so with "Mark Santos" open a message for "Mark"
+    went to him. `loose` allows any prefix, for "similar name" hints and for confirming a click on a
+    search row, never for a send.
+    A "~" in `name` (a placeholder GC name's blank SQM, "CE-WH-(~, TAYTAY)") stands for the 0-2
+    characters OCR makes of it ("-", "e")."""
     got, want = _fold_name(text), _fold_name(name)
-    if got == want or (len(got) >= 4 and (want.startswith(got) or got.startswith(want))):
+    if got == want:
+        return True
+    if len(got) >= 4 and want and ((want.startswith(got) and (loose or _is_cut_gc(text, False)))
+                                   or (got.startswith(want) and (loose or _is_cut_gc(name, True)))):
         return True
     parts = [_fold_name(p) for p in name.split("~")]
     return len(parts) > 1 and len(got) >= 4 and re.match(".{0,2}".join(map(re.escape, parts)), got) is not None
@@ -293,6 +315,8 @@ def _wait_for_sendable_chat(number: str, name: str | None, timeout: float = 12.0
     (`header_title_key` of the chat open before navigating) — Viber's viber:// link sometimes
     doesn't navigate, and accepting the previous chat sent messages to the wrong person. With no
     `previous_header` (it couldn't be read) only strong confirmation counts.
+    When `number` is a real number, the name alone is proof only once the title has changed: two
+    people can have the same Viber name, and the chat already open may be the other one's.
     Raises SendError if the number is not a Viber user or nothing is confirmed in time.
     Returns the OCR text of the confirmed chat.
     """
@@ -300,6 +324,7 @@ def _wait_for_sendable_chat(number: str, name: str | None, timeout: float = 12.0
     started = time.time()
     band = _header_band() if band is None else band
     header_bottom = band[1]
+    by_number = len(_digits(number)) >= 8 and _E164_RE.match(number) is not None
     last, changed = "", False
     while time.time() < deadline:
         try:
@@ -313,10 +338,10 @@ def _wait_for_sendable_chat(number: str, name: str | None, timeout: float = 12.0
             raise SendError(f"{number} is not a Viber user — cannot send a message.")
         if "cannot add yourself" in last:
             raise SendError("Cannot message your own number (Viber blocks self-chat via number).")
-        if chat_confirmed(obs, number, name, header_bottom):
-            return last
         changed = changed or (previous_header is not None
                               and header_title_key(obs, band) not in (previous_header, frozenset()))
+        if chat_confirmed(obs, number, name if changed or not by_number else None, header_bottom):
+            return last
         if changed and time.time() - started >= 4.0:
             return last  # no error after the settle and not the chat we came from — accept
         time.sleep(0.5)
@@ -625,6 +650,17 @@ def _find_result_row(query: str, observations: list[dict]):
     return text, norm_y, score
 
 
+def _other_matches(query: str, observations: list[dict], picked: str) -> list[str]:
+    """Other result rows that fit `query` exactly as well as `picked` ("Mark Santos" and "Mark
+    Reyes" for "Mark"): the caller must say which one is meant. None when the full name was given."""
+    score = _score_result(query, picked)
+    if score >= 6:
+        return []
+    names = [o["text"].strip() for o in observations if o["x"] < 0.35 and o["y"] >= _RESULTS_TOP_Y
+             and _score_result(query, o["text"]) == score]
+    return [n for n in dict.fromkeys(names) if _fold_name(n) != _fold_name(picked)]
+
+
 def _poll(check, timeout: float, first: float = 0.0, interval: float = 0.1):
     """Call `check()` until it returns something truthy or `timeout` seconds pass; return the
     last result. Replaces fixed sleeps: fast cases finish early, slow ones still get the time."""
@@ -762,11 +798,12 @@ def type_search_query(query: str, b=None, settle: bool = True) -> None:
         "it was removed and nothing was sent. Try again (current_chat shows which chat is open).")
 
 
-def _search_open(name: str, _retry: bool = True) -> tuple[str, int]:
+def _search_open(name: str, _retry: bool = True, others: list | None = None) -> tuple[str, int]:
     """Type `name` in the search box and click the best-matching result row, then confirm the
     chat header shows it (one more search if not).
 
-    Returns (matched_row_text, score). Raises SendError if no result matches.
+    Returns (matched_row_text, score); `others`, if given, is filled with the rows that match as
+    well (`_other_matches`). Raises SendError if no result matches.
     """
     type_search_query(name)
 
@@ -778,21 +815,25 @@ def _search_open(name: str, _retry: bool = True) -> tuple[str, int]:
                        in ("conversations", "contacts", "groups")), None)
         if header is not None:
             backend.click_result(header["y"] + 0.05)
-            if _poll(lambda: _header_matches(name), timeout=2.0, first=0.3):  # was a fixed 1.2 s
-                return name, 2
+            if _poll(lambda: _header_matches(name, loose=True), timeout=2.0, first=0.3):  # was a fixed 1.2 s
+                return current_chat()["title"] or name, 2
         raise SendError(
             f"No matching contact/chat found for '{name}' in Viber search. Try a fuller name "
             "or use a phone number with open_chat."
         )
     matched_text, norm_y, score = match
+    if others is not None:
+        others[:] = _other_matches(name, obs, matched_text)
     backend.click_result(norm_y)
     # Usually ~0.5 s. The row's y can still be the old chat list's (slow OCR on macOS): then
     # another chat opens — "Anne" opened "kristine joy andes" (2026-10-28) and was reported
     # as matched, because this result used to be ignored.
-    if _poll(lambda: _header_matches(matched_text), timeout=2.0):
-        return matched_text, score
+    # A long row can be cut off in the results; then the header says which chat it is.
+    cut = _ends_in_dots(matched_text) or len(_fold_name(matched_text)) >= 16
+    if _poll(lambda: _header_matches(matched_text, loose=cut), timeout=2.0):
+        return (current_chat()["title"] or matched_text) if cut else matched_text, score
     if _retry:
-        return _search_open(name, _retry=False)
+        return _search_open(name, _retry=False, others=others)
     raise SendError(f"Searching for '{name}' didn't open '{matched_text}' (another chat's header "
                     "is showing). Nothing was sent; check with current_chat or use a phone "
                     "number with open_chat.")
@@ -864,11 +905,12 @@ def search_messages(query: str, pages: int = 2) -> dict:
                     "Open a chat with search_and_open to read the full message."}
 
 
-def _header_matches(name: str) -> bool:
-    """Is the open chat's header title `name` (allowing truncation and OCR look-alikes)?"""
+def _header_matches(name: str, loose: bool = False) -> bool:
+    """Is the open chat's header title `name` (allowing truncation and OCR look-alikes)? `loose`:
+    or a longer name that starts with it."""
     for o in _observe(region=_HEADER_REGION):
         # A title with no line under it (My Notes) is centred lower: y 0.125 on macOS.
-        if _HEADER_X[0] <= o["x"] < 0.6 and o["y"] < 0.15 and _title_is(o["text"], name):
+        if _HEADER_X[0] <= o["x"] < 0.6 and o["y"] < 0.15 and _title_is(o["text"], name, loose):
             return True
     return False
 
@@ -897,21 +939,25 @@ def search_and_open(name: str) -> dict:
     # 2026-10-28 "Sir Mark/Sean" stayed open and was reported as "Hazel- Franchise").
     band = _header_band()
     previous = _chat_before_navigating(band)
-    matched_text, score = _search_open(name)
+    others: list[str] = []
+    matched_text, score = _search_open(name, others=others)
     try:
-        result = _wait_for_sendable_chat(number=name, name=name, timeout=8.0,
+        result = _wait_for_sendable_chat(number=name, name=matched_text, timeout=8.0,
                                          previous_header=previous, band=band)
     except SendError as exc:
         raise SendError(
             f"Clicked the search result '{matched_text}', but its chat didn't open (the header "
             "doesn't show it). Nothing was sent; check current_chat and search again.") from exc
-    return {
+    out = {
         "query": name,
         "matched": matched_text,
         "low_confidence": score <= 1,  # only a substring match — verify before sending
         "opened": True,
         "text": result,
     }
+    if others:
+        out["other_matches"] = others  # equally good names: which one is meant?
+    return out
 
 
 def open_my_notes() -> dict:

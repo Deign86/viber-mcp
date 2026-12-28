@@ -300,7 +300,8 @@ Windows and macOS constraints learned the hard way (window choice, focus stealin
   `reply_to_message`, `send_files`, `send_listing` — passed through to each step):
   `viber_send.require_open_chat` reads the header band (`_HEADER_REGION`, ~20x cheaper than a full
   OCR) and raises `SendError` naming the chat that IS open before anything is staged or clicked.
-  `chat_confirmed` does the matching (name prefix-tolerant and OCR-folded, or number digits).
+  `chat_confirmed` does the matching (number digits, or the full name, OCR-folded: `_title_is` takes a
+  cut-off name only for a client GC, past its "(", because "Mark" used to pass for "Mark Santos"). In `server.py` `expect_chat` is a required argument of every writer.
   A named contact's header shows "Last seen …", not the number: when a number doesn't match the
   header, it reads down to `_BANNER_REGION` and accepts the unsaved-number banner (`number_confirmed`,
   chat-pane x only).
@@ -355,11 +356,15 @@ Windows and macOS constraints learned the hard way (window choice, focus stealin
 
 ## Staff rules, prompts, computer use
 
-- `guidelines.md` is the staff operating rulebook; `server.py` serves it as MCP server
-  `instructions`, so every client gets it automatically. Change rules there, not in tool docs.
-  Claude Code cuts instructions at 4,096 characters by default, so the part above the first `## ` must
-  stay under that and hold the most-missed rules; `get_rules` serves the sections (`RULE_TOPICS`:
-  a renamed or new heading needs its entry there).
+- `guidelines.md` is the staff operating rulebook. `server.py` serves only the part above the first
+  `## ` as MCP server `instructions` (the whole file is ~13k tokens a session; Claude Code also cuts
+  instructions at 4,096 characters), so it must hold the most-missed rules; `get_rules` serves the
+  sections (`RULE_TOPICS`: a renamed or new heading needs its entry there).
+- **Rules cost tokens; code doesn't.** A rule code can check goes in `viber_rules.broken` (pure), which
+  the sending tools call before typing anything (`server._check`); a refusal says in one line what to
+  fix. The writing rules (`viber_rules.TEXT_RULES`) are in the sending tools' descriptions through
+  `@writes_text`: keep them to a few lines and in step with guidelines.md "Replies". Never attach
+  rules to tool results.
 - MCP prompts (`inbox_triage`, `draft_reply`, `unsend`, `property_details`, `client_gc`) are the
   slash-command workflows.
 - Client GCs: `viber_gc_logic.py` (pure: template parsing, client-field whitelist, naming rules,
@@ -459,7 +464,7 @@ Windows and macOS constraints learned the hard way (window choice, focus stealin
   internal-looking line; it refuses if a non-company phone number would be sent).
   `post_new_listing` still requires the line (`strict=True`). `send_listing` is the client way (staff rule 2026-11-13: Drive text + photos, NO website link; also
   what `create_client_gc` posts). `send_listing_link` is only for a client who asks for more options; it sends ONE
-  message: "hello po, paki-click … property details …" (typed like Ma'am Jean: lowercase, no "!") + the listing's realty website link
+  message: "hello po, paki-click … property details …" (typed like a text message: lowercase, no "!") + the listing's realty website link
   (`website_ref` = APR- + md5(folder id)[:6], apg-website's drive-sync.php), after checking the page exists
   (`_website_status`; conftest fails a test that reaches the site); a listing the site doesn't
   show falls back to `send_listing`. It backreads the chat first (`viber_ui.backread(until=ref)`)

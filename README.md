@@ -131,10 +131,11 @@ Then add the server to your client, pointing at the project's own Python:
 ## Built-in staff rules
 
 This is meant to be used by admin staff, so the operating rules ship **inside the server**
-([`guidelines.md`](guidelines.md)): every MCP client that connects gets them automatically as
-server instructions, with no separate skill to install. Some apps cut instructions short (Claude Code
-keeps the first 4,096 characters by default), so the top of the file holds the rules that matter most and
-the `get_rules` tool gives Claude any section on request. Claude works **autonomously**: it
+([`guidelines.md`](guidelines.md)), with no separate skill to install. To keep the token cost low,
+every session gets only the summary at the top of the file (as server instructions); the `get_rules`
+tool gives Claude any section on request, the sending tools' descriptions carry the writing rules in
+a few lines, and the tools themselves refuse what code can check (an emoji in a message; in a client
+GC "negotiable", a listing's internal part, or a phone number that isn't the company's). Claude works **autonomously**: it
 does what's asked end to end and only stops to ask when something fails loudly (an error, a number
 not on Viber, an ambiguous chat or listing, an uncertain GC name). The rules also cover:
 
@@ -143,7 +144,7 @@ not on Viber, an ambiguous chat or listing, an uncertain GC name). The rules als
 - verify the chat name; a weak search match or similar names counts as ambiguous;
 - unsend/edit only your own messages; never delete chats or block/report contacts unasked;
 - keep client data internal; don't download, forward or open links unasked;
-- match the client's language and tone (English/Filipino/Taglish); promise nothing that wasn't given;
+- write like Deign texts (everyday Taglish, 'yung / 'di / 'wag), plain English for foreign clients; promise nothing that wasn't given;
 - keep running in the background and don't disturb the person using the PC.
 
 Edit `guidelines.md` to change the rules for everyone; restart the server to apply.

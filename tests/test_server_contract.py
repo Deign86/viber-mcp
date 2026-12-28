@@ -14,7 +14,7 @@ NON_TOOL_NAMES = {
     "folder_id", "photo_paths", "folder_name",
     "drive_upload", "drive_upload.parent_folder_id", "doc_title", "doc_text", "added_to_drive_reply",
     "expect_chat", "expect_current", "unread_only", "last_from", "existing_client", "is_group",
-    "to_fix", "doc_revision",
+    "to_fix", "doc_revision", "other_matches",
 }
 SNAKE = re.compile(r"\b[a-z]+(?:_[a-z]+)+\b")
 
@@ -32,8 +32,11 @@ def prompt_texts():
     return texts
 
 
-def test_instructions_equal_guidelines():
-    assert server.mcp.instructions == (ROOT / "guidelines.md").read_text(encoding="utf-8")
+def test_instructions_are_only_the_summary():
+    # The whole rulebook (~13k tokens) used to go into every session of an app that doesn't cut it.
+    guidelines = (ROOT / "guidelines.md").read_text(encoding="utf-8")
+    assert guidelines.startswith(server.mcp.instructions)
+    assert "get_rules(topic)" in server.mcp.instructions and "\n## " not in server.mcp.instructions
 
 
 def test_guidelines_backticked_names_are_real_tools():
@@ -68,8 +71,8 @@ def test_open_chat_tools_take_expect_chat():
     # Every tool that acts on "the open chat" can be told which chat that must be.
     by_name = {t.name: t for t in asyncio.run(server.mcp.list_tools())}
     for name in ("reply", "put_draft", "reply_to_message", "send_files", "send_listing",
-                 "send_listing_link"):
-        assert "expect_chat" in by_name[name].inputSchema["properties"], name
+                 "send_listing_link", "greet_with_mention", "edit_message"):
+        assert "expect_chat" in by_name[name].inputSchema["required"], name
     assert {"current_chat", "rename_group", "groups_in_common", "mark_as_read"} <= set(by_name)
     assert "unread_only" in by_name["list_chats"].inputSchema["properties"]
 
