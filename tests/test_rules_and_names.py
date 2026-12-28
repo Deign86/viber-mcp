@@ -45,6 +45,21 @@ def test_a_client_gc_name_viber_cut_off_is_still_the_chat():
     assert _title_is("Mark Santos", "Mark", loose=True) and not _title_is("Mark Santos", "Jean", loose=True)
 
 
+def test_a_virtual_office_gc_name_viber_cut_off_is_still_the_chat(monkeypatch):
+    # Live 2026-12-28: this GC's own full name was refused, because its name has no "(".
+    full = "CLIENT-VIRTUALOFFICE"
+    _install(monkeypatch, HeaderBackend(_header("CLIENT-VIRTUALOFF...")))
+    assert viber_send.require_open_chat(full)["open"]
+    assert _title_is("CLIENT-VIRTUALOFF", full)          # OCR missed the dots
+    assert _title_is(full, "CLIENT-VIRTUAL…")            # copied from the chat list
+    assert not _title_is("CLIENT-VIRTUALOFF...", "CLIENT")
+    assert not _title_is("CLIENT-VIRTUALOFF...", "CLIENTS-VIRTUALOFFICE")
+    assert not _title_is("CLIENT-V...", full)            # too little of the type to tell
+    assert not _title_is(full, full + " 2")
+    with pytest.raises(SendError, match="'CLIENT-VIRTUALOFF...' works too"):
+        viber_send.require_open_chat("CLIENT")
+
+
 def test_a_search_row_that_was_cut_off_returns_the_whole_name(monkeypatch):
     # The whole name is what expect_chat needs next.
     _install(monkeypatch, HeaderBackend(_header("Maria Cristina Santos Reyes")))

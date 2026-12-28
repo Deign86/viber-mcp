@@ -212,6 +212,8 @@ def require_open_chat(expect: str) -> dict:
     hint = ""
     if info["open"] and _title_is(info["title"], expect, loose=True):
         hint = " The names are only similar: if this is the right chat, pass its full name or number."
+        if _ends_in_dots(info["title"]):
+            hint += f" Viber cut the name off: once you've checked it's the right chat, '{info['title']}' works too."
     raise SendError(f"The open chat is {shown}, not '{expect}'. Nothing was sent — open the right "
                     f"chat first (search_and_open) and try again.{hint}")
 
@@ -280,10 +282,16 @@ def _ends_in_dots(shown: str) -> bool:
 
 
 def _is_cut_gc(shown: str, dots_needed: bool) -> bool:
-    """Is `shown` a client GC's name that Viber cut off after "NAME-TYPE-("? A whole one ends in
-    ")", so without it the name was cut even when OCR missed the dots."""
-    return (viber_rules.is_client_gc(shown) and "(" in shown and not shown.rstrip().endswith(")")
-            and (_ends_in_dots(shown) or not dots_needed))
+    """Is `shown` a client GC's name that Viber cut off after "NAME-TYPE-(" or inside the type of
+    "NAME-VIRTUALOFFICE"? A whole one ends in ")" or "VIRTUALOFFICE", so without it the name was
+    cut even when OCR missed the dots."""
+    if dots_needed and not _ends_in_dots(shown):
+        return False
+    whole = _fold_name("VIRTUALOFFICE")
+    kind = _fold_name(shown.rpartition("-")[2]) if "-" in shown else ""
+    if len(kind) >= 4 and kind != whole and whole.startswith(kind):
+        return True
+    return viber_rules.is_client_gc(shown) and "(" in shown and not shown.rstrip().endswith(")")
 
 
 def _title_is(text: str, name: str, loose: bool = False) -> bool:
