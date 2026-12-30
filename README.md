@@ -126,7 +126,8 @@ Then add the server to your client, pointing at the project's own Python:
 |--------|-------------|
 | Claude Code | `~/.claude.json`, or `claude mcp add --scope user viber -- "<python.exe>" "<server.py>"` |
 | Claude Desktop | `%APPDATA%\Claude\claude_desktop_config.json` |
-| Claude Desktop (Microsoft Store) | `%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Claude\claude_desktop_config.json` |
+| Claude Desktop (Microsoft Store) | `%LOCALAPPDATA%\Claude-Data\claude_*\claude_desktop_config.json` |
+| Claude Desktop (Microsoft Store, older versions) | `%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Claude\claude_desktop_config.json` |
 
 ## Built-in staff rules
 

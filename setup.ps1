@@ -52,32 +52,42 @@ if (Get-Command claude -ErrorAction SilentlyContinue) {
     $connected += "Claude Code"
 }
 
-# --- Claude Desktop (normal install + Microsoft Store install) ---
-$cfgDirs = @(Join-Path $env:APPDATA "Claude")
-$cfgDirs += Get-ChildItem (Join-Path $env:LOCALAPPDATA "Packages") -Filter "Claude_*" -Directory -ErrorAction SilentlyContinue |
-    ForEach-Object { Join-Path $_.FullName "LocalCache\Roaming\Claude" }
-foreach ($dir in $cfgDirs) {
-    if (-not (Test-Path $dir)) { continue }
-    $cfgPath = Join-Path $dir "claude_desktop_config.json"
+# Adds "viber" to a client's MCP config, keeping everything else in it (.bak = the file before).
+# Read and written as UTF-8 without a BOM: Windows PowerShell's own cmdlets read it as ANSI and add one.
+function Register-Viber([string]$cfgPath) {
     $cfg = [pscustomobject]@{}
     if (Test-Path $cfgPath) {
         Copy-Item $cfgPath "$cfgPath.bak" -Force
-        $raw = Get-Content $cfgPath -Raw
-        if ($raw -and $raw.Trim()) { $cfg = $raw | ConvertFrom-Json }
+        $raw = [IO.File]::ReadAllText($cfgPath)
+        if ($raw.Trim()) { $cfg = $raw | ConvertFrom-Json }
     }
     if (-not $cfg.PSObject.Properties["mcpServers"]) {
         $cfg | Add-Member -NotePropertyName mcpServers -NotePropertyValue ([pscustomobject]@{})
     }
     $entry = [pscustomobject]@{ command = $py; args = @($server) }
     $cfg.mcpServers | Add-Member -NotePropertyName viber -NotePropertyValue $entry -Force
-    $cfg | ConvertTo-Json -Depth 10 | Set-Content $cfgPath -Encoding UTF8
+    [IO.File]::WriteAllText($cfgPath, ($cfg | ConvertTo-Json -Depth 10))
+}
+
+# --- Claude Desktop (normal install + Microsoft Store install) ---
+$cfgDirs = @(Join-Path $env:APPDATA "Claude")
+$cfgDirs += Get-ChildItem (Join-Path $env:LOCALAPPDATA "Packages") -Filter "Claude_*" -Directory -ErrorAction SilentlyContinue |
+    ForEach-Object { Join-Path $_.FullName "LocalCache\Roaming\Claude" }
+# Newer Store builds read %LOCALAPPDATA%\Claude-Data\claude_<id> instead of the package's folder.
+$cfgDirs += Get-ChildItem (Join-Path $env:LOCALAPPDATA "Claude-Data") -Filter "Claude_*" -Directory -ErrorAction SilentlyContinue |
+    ForEach-Object { $_.FullName }
+foreach ($dir in $cfgDirs) {
+    if (-not (Test-Path $dir)) { continue }
+    $cfgPath = Join-Path $dir "claude_desktop_config.json"
+    Register-Viber $cfgPath
     $connected += "Claude Desktop ($cfgPath, backup saved as .bak)"
 }
 
 # --- Antigravity ---
+# Each Join-Path needs its own parentheses: without them the comma makes one call with an array.
 $agyDirs = @(
-    Join-Path $HOME ".gemini\config",
-    Join-Path $HOME ".gemini\antigravity"
+    (Join-Path $HOME ".gemini\config"),
+    (Join-Path $HOME ".gemini\antigravity")
 )
 if (Get-Command agy -ErrorAction SilentlyContinue) {
     New-Item -ItemType Directory -Force $agyDirs[0] | Out-Null
@@ -85,18 +95,7 @@ if (Get-Command agy -ErrorAction SilentlyContinue) {
 foreach ($dir in $agyDirs) {
     if (-not (Test-Path $dir)) { continue }
     $cfgPath = Join-Path $dir "mcp_config.json"
-    $cfg = [pscustomobject]@{}
-    if (Test-Path $cfgPath) {
-        Copy-Item $cfgPath "$cfgPath.bak" -Force
-        $raw = Get-Content $cfgPath -Raw
-        if ($raw -and $raw.Trim()) { $cfg = $raw | ConvertFrom-Json }
-    }
-    if (-not $cfg.PSObject.Properties["mcpServers"]) {
-        $cfg | Add-Member -NotePropertyName mcpServers -NotePropertyValue ([pscustomobject]@{})
-    }
-    $entry = [pscustomobject]@{ command = $py; args = @($server) }
-    $cfg.mcpServers | Add-Member -NotePropertyName viber -NotePropertyValue $entry -Force
-    $cfg | ConvertTo-Json -Depth 10 | Set-Content $cfgPath -Encoding UTF8
+    Register-Viber $cfgPath
     $connected += "Antigravity ($cfgPath, backup saved as .bak)"
 }
 
