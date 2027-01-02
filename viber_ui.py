@@ -13,6 +13,7 @@ import threading
 import time
 from pathlib import Path
 
+import viber_attachments as att
 from backends import OCRError, get_backend
 from viber_send import _poll, close_photo, own_message_texts, require_open_chat, sent_confirmed
 
@@ -167,7 +168,9 @@ def click_element(element_id: int, button: str = "left", double: bool = False) -
 
 
 def _messages(elements: list[dict]) -> list[dict]:
-    """Visible messages of the open chat, top-to-bottom, from the UIA tree."""
+    """Visible messages of the open chat, top-to-bottom, from the UIA tree alone. A row that is
+    neither text nor a photo with its "Remix image" button is kind "attachment" here (its side a
+    good guess); `read_messages` also reads what it is."""
     chat = next((e for e in elements if e["class"] == "StackView"), None)
     if chat is None:
         raise UIError("No chat is open in Viber.")
@@ -208,10 +211,28 @@ def _messages(elements: list[dict]) -> list[dict]:
             kids = by_parent.get(i, [])
             text_el = next((k for k in kids if is_text(k)), None)
             image_el = next((k for k in kids if k["class"] == "RemixImageButton"), None)
-            if text_el or image_el:  # skip date separators, notices without text
+            row = el["rect"]
+            buttons = att.side_buttons(kids)
+            if not (text_el or image_el):
+                # Date separators and notices ("Ana joined") have nothing under them and are low.
+                if kids or row[3] - row[1] > att.NOTICE_MAX:
+                    mine = att.looks_mine(buttons, chat["rect"])
+                    out.append({"kind": att.UNKNOWN, "text": "", "mine": mine,
+                                "rect": att.bubble(row, buttons, chat["rect"], mine),
+                                "image_rect": None, "view": view, "delivered": None,
+                                "like_rect": next((k["rect"] for k in kids if k["class"] == "QQuickLoader"), None),
+                                "row": row, "buttons": buttons, "pane": chat["rect"]})
+            else:
                 delivered = any(k["class"] == "AbstractButton" for k in kids) if image_el else None
-                out.append(make(text_el, image_el, [k for k in kids if k["class"] == "QQuickLoader"],
-                                delivered))
+                m = make(text_el, image_el, [k for k in kids if k["class"] == "QQuickLoader"], delivered)
+                # Only a bubble with more than text gets the forward button: a link's preview
+                # card, or something sent with a caption.
+                if text_el and not image_el and any(k["class"] == "RoundIconButton" for k in kids):
+                    if re.search(r"https?://|www\.", text_el["text"], re.I):
+                        m["attachment"] = "link"
+                    elif (row[3] - row[1]) - (text_el["rect"][3] - text_el["rect"][1]) > 100:
+                        m.update(attachment=att.UNKNOWN, row=row, buttons=buttons, pane=chat["rect"])
+                out.append(m)
     direct = by_parent.get(chat_i, [])
     likes = [k for k in direct if k["class"] == "QQuickLoader"]
     for el in direct:
@@ -250,20 +271,96 @@ def jump_to_latest() -> dict:
     return {"at_latest": bool(_poll(at_bottom, timeout=1.0, first=0.2)), "used_button": clicked}
 
 
+def read_messages(b=None) -> list[dict]:
+    """`_messages`, with the attachments identified from what their bubbles show: kind "file"
+    (name, size), "video"/"voice" (length), "image", "sticker", "gif", "location", "contact",
+    "call", "deleted", or still "attachment" when that can't be told. OCR runs only when there
+    is an attachment on screen. Order and count are `_messages`' own, so n is the same in both."""
+    b = b or _backend()
+    for _ in range(3):
+        msgs = _messages(b.elements())
+        rows = [m for m in msgs if m.get("row")]
+        if not rows:
+            return msgs
+        l, t, r, bottom = rows[0]["view"]
+        try:
+            lines = _ocr_px((l, t, r, bottom))
+            img = b.screenshot()
+        except (NotImplementedError, AttributeError, OCRError):
+            return msgs  # still listed, as unrecognised
+        if [m["rect"] for m in _messages(b.elements())] == [m["rect"] for m in msgs]:
+            break  # the feed didn't move between the tree and the picture
+        time.sleep(0.2)
+    else:
+        return msgs
+    for m in rows:
+        _identify(m, lines, img)
+    return msgs
+
+
+def _identify(m: dict, lines: list[dict], img) -> None:
+    """Fill in an attachment's kind, name, ... from the OCR lines and pixels of its row."""
+    (vl, vt, vr, vb), row = m["view"], m["row"]
+    if m["text"]:  # sent with a caption: what it is stands above the caption
+        l, t, right, _ = m["rect"]
+        above = [o["text"] for o in lines if o["x"] >= l - 20 and o["x"] + o["w"] <= right + 20
+                 and max(row[1], vt) <= o["y"] and o["y"] + o["h"] <= t]
+        found = att.classify(above, t - row[1])
+        if found["kind"] == att.UNKNOWN and row[1] >= vt and att.picture_kind(img, (l, row[1], right, t - 8)):
+            found = {"kind": "image"}
+        m.update({k: v for k, v in found.items() if k != "kind"}, attachment=found["kind"])
+        return
+    m["cut"] = row[1] < vt or row[3] > vb
+    top, bottom = max(row[1], vt), min(row[3], vb)
+    here = sorted((o for o in lines if o["x"] >= vl and top <= o["y"] + o["h"] / 2 < bottom), key=lambda o: o["y"])
+    side = att.side_of(here, m["buttons"])
+    if side is None and m["buttons"] is not None and not att.side_is_clear(m["buttons"], m["pane"]):
+        # Nothing readable, and the buttons are mid-pane: is there a picture on just one side?
+        drawn = [mine for mine in (True, False)
+                 if att.picture_kind(img, att.bubble(row, m["buttons"], m["pane"], mine))]
+        if len(drawn) == 1:
+            side = drawn[0]
+        else:
+            m["from_unsure"] = True
+    if side is not None and side != m["mine"]:
+        m["mine"] = side
+        m["rect"] = att.bubble(row, m["buttons"], m["pane"], side)
+    if m["buttons"] is not None:  # not the select circle between the bubble and the pane's edge
+        bl, _, br, _ = m["rect"]
+        here = [o for o in here if (o["x"] >= bl - 8 if m["mine"] else o["x"] + o["w"] <= br + 8)]
+    m.update(att.classify([o["text"] for o in here], row[3] - row[1]))
+    if m["kind"] == att.UNKNOWN and not m["cut"] and m["buttons"] is not None:
+        kind = att.picture_kind(img, m["rect"])
+        if kind:
+            m["kind"] = kind
+            m.pop("seen", None)  # what OCR made of a picture is noise
+
+
+def _details(m: dict) -> dict:
+    return {k: m[k] for k in ("attachment", "name", "size", "length", "seen", "from_unsure") if m.get(k)}
+
+
 def list_messages() -> dict:
-    msgs = _messages(_backend().elements())
+    msgs = read_messages()
     return {
         "count": len(msgs),
         # Who has the last word: staff rule — a client chat must never end with the client's message.
         "last_from": ("me" if msgs[-1]["mine"] else "them") if msgs else None,
         "note": "Only messages currently on screen. n=1 is the newest. Use scroll_chat for older ones.",
         "messages": [{"n": m["n"], "from": "me" if m["mine"] else "them", "kind": m["kind"],
-                      "text": m["text"]} for m in msgs],
+                      "text": m["text"], **_details(m)} for m in msgs],
     }
 
 
 def _row(m: dict) -> dict:
-    return {"from": "me" if m["mine"] else "them", "kind": m["kind"], "text": m["text"]}
+    row = {"from": "me" if m["mine"] else "them", "kind": m["kind"], "text": m["text"], **_details(m)}
+    return {**row, "cut": True} if m.get("cut") else row
+
+
+def _in_view(msgs: list[dict]) -> list[dict]:
+    """Without the messages wholly above or below the feed: Viber keeps some texts there but not
+    the attachments between them, so joining screens on those would lose the attachments."""
+    return [m for m in msgs if m["rect"][3] > m["view"][1] and m["rect"][1] < m["view"][3]]
 
 
 def _merge_older(acc: list[dict], screen: list[dict]) -> tuple[list[dict], bool]:
@@ -271,8 +368,11 @@ def _merge_older(acc: list[dict], screen: list[dict]) -> tuple[list[dict], bool]
     joined at their longest overlap — screen's bottom = acc's top — so repeated texts ("ok",
     photos) aren't dropped the way a seen-set would drop them. Returns (merged, overlapped)."""
     for k in range(min(len(acc), len(screen)), 0, -1):
-        if screen[len(screen) - k:] == acc[:k]:
-            return screen[:len(screen) - k] + acc, True
+        tail = screen[len(screen) - k:]
+        if all(att.same(x, y) for x, y in zip(tail, acc)):
+            # An attachment half off one screen is whole on the other: keep the better reading.
+            joined = [att.better(y, x) for x, y in zip(tail, acc)]
+            return screen[:len(screen) - k] + joined + acc[k:], True
     return screen + acc, False
 
 
@@ -290,25 +390,34 @@ def backread(screens: int = 40, until: str = "") -> dict:
     b = _backend()
     want = until.strip().lower()
     jump_to_latest()
-    screen = [_row(m) for m in _messages(b.elements())]
-    acc = list(screen)
+
+    def rows(msgs):
+        return [_row(m) for m in _in_view(msgs)]
+    acc = rows(read_messages(b))
     gaps, stalls, reached_top, scrolled, matched_until = 0, 0, False, False, False
     for _ in range(max(1, int(screens))):
         if want and any(want in m["text"].lower() for m in acc):
             matched_until = True
             break
-        before = screen
-        position = _feed_position(b.elements())
+        els = b.elements()
+        before, position = rows(_messages(els)), _feed_position(els)
         b.scroll("chat", 10)
         scrolled = True
         # Viber renders older history in chunks a moment after the wheel; keep the polled screen
-        # so we don't walk the UIA/AX tree two extra times per scroll step.
-        polled = _poll(
-            lambda: s if (s := [_row(m) for m in _messages(b.elements())]) != before else None,
-            timeout=2.0, first=0.15)
-        screen = polled if polled is not None else [_row(m) for m in _messages(b.elements())]
-        merged, overlapped = _merge_older(acc, screen)
-        if len(merged) == len(acc):
+        # so we don't walk the UIA/AX tree two extra times per scroll step. Attachments are
+        # all alike until they're read, so a changed position counts as a new screen too.
+        def scrolled_screen():
+            els = b.elements()
+            msgs = _messages(els)
+            moved = rows(msgs) != before or (any(m.get("row") for m in msgs)
+                                             and _feed_position(els) != position)
+            return msgs if moved else None
+        polled = _poll(scrolled_screen, timeout=2.0, first=0.15)
+        if polled is None or any(m.get("row") for m in polled):
+            polled = read_messages(b)
+        merged, overlapped = _merge_older(acc, rows(polled))
+        added, acc = len(merged) - len(acc), merged
+        if not added:
             if _feed_position(b.elements()) != position:
                 stalls = 0  # still inside a long message, or passing files: keep going
                 continue
@@ -319,7 +428,6 @@ def backread(screens: int = 40, until: str = "") -> dict:
             continue
         stalls = 0
         gaps += not overlapped
-        acc = merged
     if not matched_until and want and any(want in m["text"].lower() for m in acc):
         matched_until = True
     if scrolled:
@@ -332,20 +440,19 @@ def backread(screens: int = 40, until: str = "") -> dict:
         "gaps": gaps,
         "note": "Oldest first. reached_top=false: older messages exist (raise screens). gaps>0: a "
                 "scroll skipped past some messages without overlap.",
-        "messages": [{"i": i, **m} for i, m in enumerate(acc, start=1)],
+        "messages": [{"i": i, **{k: v for k, v in m.items() if k != "cut"}}
+                     for i, m in enumerate(acc, start=1)],
     }
 
 
 def open_image(n: int = 1) -> bytes:
     """Open the n-th newest visible image full-size; returns a screenshot of the viewer."""
-    images = [m for m in reversed(_messages(_backend().elements())) if m["kind"] == "image"]
+    images = [m for m in reversed(read_messages()) if m["kind"] == "image"]
     if not images:
         raise UIError("No images are visible in the open chat (scroll_chat up to find older ones).")
     if not 1 <= n <= len(images):
         raise UIError(f"Only {len(images)} image(s) visible; n must be 1..{len(images)}.")
-    l, t, _, _ = images[n - 1]["image_rect"]
-    # The picture sits directly above its "Remix image" button, starting at the same left edge.
-    _backend().click_at(l + 60, t - 60)
+    _backend().click_at(*_press_point(images[n - 1]))
     time.sleep(1.5)
     return screenshot()
 
@@ -480,7 +587,7 @@ def send_files(paths: list[str], caption: str = "", dry_run: bool = False, expec
     # Viber uploads after the preview closes; failed photos raise a "Your last N messages were
     # not sent" banner. Wait for it to settle and press its Resend button ourselves.
     resends = _settle_and_resend(len(files))
-    newest = next((m for m in reversed(_messages(b.elements()))), None)
+    newest = next(reversed(read_messages(b)), None)
     result = {"sent": True, "files": [f.name for f in files], "caption": caption,
               "verified": (bool(newest and newest["mine"]) and not resends["still_unsent"]
                            and not resends["uploading"]),
@@ -602,7 +709,8 @@ def _press_point(m: dict) -> tuple[float, float]:
     inside the visible part instead: near its left edge (away from the timestamp), halfway
     down (clear of the reminder banner and the reply bar that can overlay the feed's ends)."""
     vl, vt, vr, vb = m.get("view") or (float("-inf"), float("-inf"), float("inf"), float("inf"))
-    if m["kind"] == "image" and not m["text"]:
+    if m.get("image_rect") and not m["text"]:
+        # The picture sits directly above its "Remix image" button, starting at the same left edge.
         l, t, _, _ = m["image_rect"]
         return l + 60, min(max(t - 60, vt + 10), vb - 10)
     l, t, r, b = m["rect"]
@@ -615,7 +723,7 @@ def _press_point(m: dict) -> tuple[float, float]:
 
 
 def _message(n: int) -> dict:
-    msg = next((m for m in _messages(_backend().elements()) if m["n"] == n), None)
+    msg = next((m for m in read_messages() if m["n"] == n), None)
     if msg is None:
         raise UIError(f"No visible message n={n}. Call list_messages to see the numbers.")
     return msg
@@ -681,7 +789,7 @@ def reply_to_message(n: int, text: str, send: bool = True, expect_chat: str = ""
     quoted = _message(n)
     message_action(n, "Reply")
     result = _compose_and_maybe_send(text, send)
-    result["replying_to"] = quoted["text"] or "(image)"
+    result["replying_to"] = att.label(quoted)
     return result
 
 
@@ -706,7 +814,7 @@ def like_message(n: int) -> dict:
         raise UIError("That message has no reaction button.")
     _backend().click_at(*_mid(msg["like_rect"]))
     time.sleep(0.6)
-    return {"toggled_like": n, "message": msg["text"] or "(image)"}
+    return {"toggled_like": n, "message": att.label(msg)}
 
 
 # ------------------------------------------------------------------ group chats
@@ -1725,7 +1833,7 @@ def unsend_message(text: str | None = None, n: int | None = None,
                    for_everyone: bool = True) -> dict:
     """Delete one of MY messages in the open chat, chosen by exact/unique text or by n."""
     b = _backend()
-    msgs = _messages(b.elements())
+    msgs = read_messages(b)
     mine = [m for m in msgs if m["mine"]]
     if n is not None:
         target = next((m for m in msgs if m["n"] == n), None)
@@ -1745,6 +1853,8 @@ def unsend_message(text: str | None = None, n: int | None = None,
         target = matches[0]
     else:
         raise UIError("Say which message: text=... or n=... (see list_messages).")
+    if target.get("from_unsure"):
+        raise UIError("Can't tell whether that attachment is yours. Nothing was deleted — take a screenshot.")
 
     b.click_at(*_press_point(target), button="right")
     time.sleep(0.8)
@@ -1782,12 +1892,12 @@ def unsend_message(text: str | None = None, n: int | None = None,
         b.click_at((cl + cr) / 2, (ct + cb) / 2)
         time.sleep(1.2)
 
-    after = _messages(b.elements())
+    after = read_messages(b)
     still_there = any(m["mine"] and m["text"] == target["text"] and m["kind"] == target["kind"]
                       and abs(m["rect"][1] - target["rect"][1]) < 4 for m in after)
     return {
         "unsent": True,
-        "message": target["text"] or "(image)",
+        "message": att.label(target),
         "mode": choice["name"] if choice else "deleted",
         "verified": not still_there,
     }

@@ -13,7 +13,7 @@ server, and on request the real Viber and the real Notion CRM.
 | File | Needs | What it proves |
 |---|---|---|
 | `tests/contract.e2e.ts` | Windows or macOS (the server has no Linux backend) | The server advertises the CRM tools, `crm_snapshot` has the expected arguments, and the rulebook it hands every client holds the CRM and privacy rules. |
-| `tests/live-my-notes.e2e.ts` | `VIBER_E2E_LIVE=1`, Viber open and signed in | A note saved to My Notes is read back by `backread_chat`, and `crm_snapshot` digests the chat correctly and sends nothing. |
+| `tests/live-my-notes.e2e.ts` | `VIBER_E2E_LIVE=1`, Viber open and signed in | A note saved to My Notes is read back by `backread_chat`, and `crm_snapshot` digests the chat correctly and sends nothing. A PDF sent there is read back as a file with its name. |
 | `tests/crm-notion.e2e.ts` | `NOTION_TOKEN`; the round trip also needs `VIBER_E2E_LIVE=1` | The Clients, Owners and Activity Log databases have the fields the rules write to, and a row built from a `crm_snapshot` is written to Clients and read back. |
 
 Without the variables the live and Notion tests are reported as skipped.
@@ -37,8 +37,8 @@ npx e2e run tests/crm-notion.e2e.ts
 
 ## What the live tests touch
 
-- **Viber:** one note per run in **My Notes**, the private self-chat, with the text
-  `E2E CRM CHECK <id>`. Nothing is sent to any client, owner or group. The notes stay in My Notes.
+- **Viber:** one note and one tiny PDF per run in **My Notes**, the private self-chat, both named
+  `E2E CRM CHECK <id>`. Nothing is sent to any client, owner or group. They stay in My Notes.
 - **Notion:** one Clients row titled `ZZ E2E TEST <time>`, moved to Notion's Trash when the test
   ends. If a run is killed before that, delete the row by hand.
 

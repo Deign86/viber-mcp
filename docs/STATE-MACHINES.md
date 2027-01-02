@@ -488,6 +488,21 @@ invalid state before the fix.
   `test_a_namesake_is_never_ticked`, `test_gc_members_are_resolved_to_numbers`,
   `test_a_member_without_a_number_stops_the_gc_before_the_intro`.
 
+### I23. Files and other attachments were missing from the chat readers (impact 2). Fixed.
+
+- `_messages` kept only rows with a text or a "Remix image" button. A PDF, video, voice message or
+  sticker, and often a photo, is a `FeedDelegate` with only the small buttons beside the bubble, so
+  `backread_chat`, `list_messages` and `crm_snapshot` dropped it, and "who wrote last" was wrong
+  when a chat ended with one.
+- **Fix:** every row with buttons (or taller than a notice) is a message. `read_messages` says what
+  it is from the OCR'd bubble (`viber_attachments.classify`) or its pixels (`picture_kind`);
+  otherwise it stays `attachment`. Date separators and "joined" notices have no children and are
+  skipped. In a backread, an attachment cut off by the screen's edge matches its whole reading on the
+  next screen (`att.same`), and the better reading is kept.
+- **Limits:** rows come from `FeedDelegate`, so a feed laid out without them (macOS) still lists
+  only texts and photos with their button. File names are OCR.
+- **Tests:** `tests/test_attachments.py`.
+
 ### Checked, not bugs
 
 - macOS `_asked_ax` / `_asked_screen`: the flag is set before the prompt call, so a duplicate

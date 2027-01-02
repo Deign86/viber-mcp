@@ -41,6 +41,7 @@ _GC_SHAPE = re.compile(r"-[A-Z]{1,4}-?\s*\(")
 _TEMPLATE_KEYS = ("name", "company", "line_of_business", "intended_use", "property_type", "sqm",
                   "budget", "location", "viber")
 TAIL = 4          # newest messages kept per side
+ATTACHMENTS = 10  # newest attachments kept
 MAX_CHARS = 220   # per kept message
 
 
@@ -153,14 +154,16 @@ def snapshot(chat: dict, backread: dict, tail: int = TAIL, staff: list[str] | No
                                 parts.get("client")) if n]
     is_group = bool(parts) or bool(chat.get("is_group"))
 
-    # Photos carry no text: the ones right after a colleague's listing are that listing's.
+    # Photos carry no text: the ones right after a colleague's listing are that listing's (and
+    # its videos). A document there isn't part of a listing, so it may well be the client's.
     colleague: set[int] = set()
     for i, m in enumerate(messages):
         if not is_group or m.get("from") == "me":
             continue
         text = (m.get("text") or "").strip()
         if (staff_wrote(text, client_names, staff or []) if text
-                else i > 0 and (i - 1) in colleague):
+                else i > 0 and (i - 1) in colleague
+                and m.get("kind") in ("image", "video", "attachment")):
             colleague.add(i)
     index = {id(m): i for i, m in enumerate(messages)}
 
@@ -204,7 +207,8 @@ def snapshot(chat: dict, backread: dict, tail: int = TAIL, staff: list[str] | No
         notes.append("Group: Viber shows no sender names to this tool, so their_latest, "
                      "they_replied and last_from=\"them\" can still be a colleague's message; "
                      "list_chats' preview names who wrote last.")
-    notes.append("Photos and files have no text here. Record this in the Notion CRM as the "
+    notes.append("attachments lists everything but photos; kind \"attachment\" is one that couldn't "
+                 "be identified (look at the chat). Record this in the Notion CRM as the "
                  "guidelines' CRM section says.")
     return {
         "chat": title,
@@ -215,6 +219,12 @@ def snapshot(chat: dict, backread: dict, tail: int = TAIL, staff: list[str] | No
         "listings_sent": listings,
         "counts": {"ours": len(mine), "theirs": len(theirs), "theirs_staff": len(others) - len(theirs),
                    "photos": sum(m.get("kind") == "image" for m in messages)},
+        "attachments": [{"from": "us" if ours(m) else "them",
+                         **({"kind": m["attachment"]} if m.get("attachment") else {"kind": m["kind"]}),
+                         **{k: _short(m[k], 80) for k in ("name", "length") if m.get(k)}}
+                        for m in messages
+                        if (m.get("attachment") or m.get("kind")) not in ("text", "image", "link", "deleted", "call")
+                        ][-ATTACHMENTS:],
         "last_from": ("us" if ours(messages[-1]) else "them") if messages else None,
         "they_replied": bool(theirs),
         "mentions": {"ocular": any(_OCULAR.search(t) for t in texts),

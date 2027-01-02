@@ -324,7 +324,10 @@ def list_contacts() -> dict:
 def list_messages() -> dict:
     """List the messages visible in the open chat, read exactly from Viber's UI (not OCR).
 
-    Each has n (1 = newest visible), from ("me"/"them"), kind ("text"/"image") and text.
+    Each has n (1 = newest visible), from ("me"/"them"), kind and text. kind: "text", "image",
+    "file" (with name, size), "video"/"voice" (length), "sticker", "gif", "location", "contact",
+    "call", "deleted", or "attachment" = one it couldn't identify (`seen` = what could be read
+    on it; take a screenshot). `from_unsure` = whose it is couldn't be read either. A text with something attached also has `attachment` (its kind).
     Use the n values with unsend_message / open_image. Scroll with scroll_chat for older ones.
     """
     return viber_ui.list_messages()
@@ -336,7 +339,10 @@ def backread_chat(screens: int = 40, until: str = "") -> dict:
 
     Jumps to the newest message, scrolls up a screen at a time and stitches the screens
     together until the first message of the chat, then returns to the newest. Use it before
-    offering a listing (was it already offered?) or replying to a long thread.
+    offering a listing (was it already offered?) or replying to a long thread. Attachments are
+    listed too, with the kinds list_messages gives: "file" (name, size), "image", "video",
+    "voice", ..., "attachment" = there is one but it couldn't be identified. File names are read
+    off the screen, so a letter can be wrong.
 
     Args:
         screens: max screens to scroll up (each ~10 wheel notches).

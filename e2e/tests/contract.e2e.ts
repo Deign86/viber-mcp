@@ -44,6 +44,16 @@ describe('server contract for the CRM flow', () => {
     expect(snapshot!.description ?? '').toContain('Sends nothing');
   });
 
+  test('the chat readers say how attachments are listed', async () => {
+    const { tools } = await viber.client.listTools();
+    for (const name of ['list_messages', 'backread_chat']) {
+      const description = tools.find((tool) => tool.name === name)?.description ?? '';
+      for (const kind of ['"file"', '"video"', '"voice"', '"attachment"']) {
+        expect(description).toContain(kind);
+      }
+    }
+  });
+
   test('hands the client the CRM rules', async () => {
     const rules = JSON.stringify(await viber.call('get_rules', { topic: 'crm' }));
     expect(rules).toContain('APG Realty CRM (Viber)');

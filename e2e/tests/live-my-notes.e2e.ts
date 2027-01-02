@@ -1,13 +1,16 @@
 // The Viber half of the CRM flow on the real, signed-in Viber: write a note, read it back
 // from the app's own UI, and digest the chat for the CRM.
 //
-// The only write is one note in My Notes, the private self-chat (the repo's rule: test writes
+// The only writes are one note and one small PDF in My Notes, the private self-chat (the repo's rule: test writes
 // go to My Notes only). Run with VIBER_E2E_LIVE=1 on the computer where Viber is open, while
 // nobody is using Viber.
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'e2e';
 import { LIVE, startViberMcp, type ViberMcp } from '../support/mcp.ts';
 
-type Message = { from: string; kind: string; text?: string };
+type Message = { from: string; kind: string; text?: string; name?: string };
 
 describe('Viber to CRM digest, live in My Notes', { skip: !LIVE }, () => {
   let viber: ViberMcp;
@@ -93,5 +96,30 @@ describe('Viber to CRM digest, live in My Notes', { skip: !LIVE }, () => {
     const last = (messages: Message[]) => messages[messages.length - 1]?.text ?? '';
     expect(last(after.messages)).toBe(last(before.messages));
     expect(last(after.messages)).toContain(marker);
+  });
+
+  test('a PDF is read back as a file with its name', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'viber-e2e-'));
+    const name = `${marker}.pdf`;
+    try {
+      await writeFile(
+        join(folder, name),
+        '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n' +
+          '2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n' +
+          '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\n' +
+          'trailer<</Root 1 0 R>>\n%%EOF\n',
+      );
+      await viber.call('send_files', { paths: [join(folder, name)], expect_chat: 'My Notes' });
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+
+    const { messages } = await viber.call<{ messages: Message[] }>('backread_chat', { screens: 1 });
+    const newest = messages[messages.length - 1];
+    expect(newest.kind).toBe('file');
+    expect(newest.from).toBe('me');
+    // The name is read off the screen: letters can be misread, the extension and words not.
+    expect(newest.name ?? '').toContain('E2E CRM CHECK');
+    expect((newest.name ?? '').toLowerCase()).toContain('.pdf');
   });
 });
