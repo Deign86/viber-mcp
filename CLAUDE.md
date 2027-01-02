@@ -82,9 +82,15 @@ port-ready for Windows/Linux — see "Porting" below):
   search box; `message_search_rows` parses the OCR'd rows), `save_to_my_notes`, `open_my_notes`, `list_contacts`, `scroll_chat`,
   `scroll_chat_list` (backend `scroll(area, notches)`; Windows posts `WM_MOUSEWHEEL`, macOS sends
   real wheel events during a brief front hand-off),
-  `backread_chat` (`viber_ui.backread`: scrolls up 10 notches a screen from the newest, joins the
-  UIA screens at their longest overlap (`_merge_older`, keeps repeated "ok"/photo rows), stops
+  `backread_chat` (`viber_ui.backread`: scrolls up two thirds of the feed at a time from the newest, joins the
+  UIA screens where the overlap moved by one distance (`_merge_older`, keeps repeated "ok"/photo rows), stops
   when the top stops moving twice; returns the whole chat oldest first, then jumps back down).
+- `viber_attachments.py` — **pure**: what an attachment bubble is. The UI tree shows a PDF, video,
+  sticker (and many photos) only by the forward/heart buttons beside the bubble, no text or type:
+  under a `FeedDelegate` for the newest messages, loose under the StackView once scrolled. Childless
+  `FeedDelegate`s are dates, notices or phantoms. `viber_ui._messages` lists such bubbles as kind
+  "attachment" (tree only, so n never depends on OCR); `viber_ui.read_messages` names them from OCR
+  and pixels. Anything that acts on or reports a message uses `read_messages`.
 - `viber_crm.py` — **pure** CRM digest (`snapshot(current_chat, backread)`): GC-name parts,
   template fields, listing titles we sent, who wrote last, ocular/LOI/broker mentions, the last
   few messages per side shortened. Tool `crm_snapshot(chat="", screens)`. The UI tree has no

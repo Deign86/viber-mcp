@@ -80,7 +80,9 @@ go-ahead, don't show plans for approval, don't leave drafts. Only stop and ask w
 - **Backread for context.** Run `backread_chat` (the whole chat, oldest first) before sending a
   listing, before following up / "upping" an older or quiet chat, and whenever you're missing
   context (requirements, what was already offered or promised, who the owner is). Not needed
-  when you're just continuing a conversation that's already on screen.
+  when you're just continuing a conversation that's already on screen. It lists attachments too
+  (files with their name, videos, voice messages, ...); kind "attachment" means it couldn't tell
+  what was sent, so look at it with `screenshot` instead of skipping it.
 
 ## When to stop and ask (fails loudly)
 When a tool fails because of access (Viber not running, a macOS permission, Google not signed in

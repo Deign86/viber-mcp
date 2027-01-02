@@ -488,6 +488,31 @@ invalid state before the fix.
   `test_a_namesake_is_never_ticked`, `test_gc_members_are_resolved_to_numbers`,
   `test_a_member_without_a_number_stops_the_gc_before_the_intro`.
 
+### I23. Files and other attachments were missing from the chat readers (impact 2). Fixed.
+
+- `_messages` kept only rows with a text or a "Remix image" button. Of a PDF, video, voice message
+  or sticker, and often a photo, the UI tree has only the small buttons beside the bubble, so
+  `backread_chat`, `list_messages` and `crm_snapshot` dropped it, and "who wrote last" was wrong
+  when a chat ended with one.
+- **Fix:** every bubble with a forward button is a message. The newest messages have their parts
+  under a `FeedDelegate`; once scrolled they are loose under the StackView, where
+  `viber_attachments.assign` gives each text or photo its own buttons (an item stands at the
+  bottom of its bubble, the buttons at the middle) and a group left over is an attachment.
+  `read_messages` says what it is from the OCR'd bubble (`classify`) or its pixels (`extent`,
+  `picture_kind`), and whose from which side of the buttons is drawn; otherwise it stays `attachment`.
+- Childless `FeedDelegate`s are never messages: dates, "joined" and deleted notices, and the empty
+  rows Viber keeps over an album and below the feed.
+- **Joining screens:** photos are all alike, so a run of them collapsed (live: 2 of 3 lost).
+  `_merge_older` takes an overlap only if all of it moved by one distance, and picks among
+  several by the messages known by their words, then by comparing the screenshots (`shift_error`).
+- **Scroll step:** 10 notches moved the feed 810 px while it is 764 px high, so a photo or album
+  between two screens was never seen. `_notches` moves two thirds of the feed.
+- **Colours:** the chat background has a pattern (grey doodles on black), so a patch counts as
+  background by how many of its pixels are the commonest colour of the pane's right edge.
+- **Limits:** deleted-message notices are left out. File names are OCR. Sticker, GIF, voice,
+  contact and location wording hasn't been seen on the live app.
+- **Tests:** `tests/test_attachments.py` (the `test_live_*` rows were captured 2027-01-02).
+
 ### Checked, not bugs
 
 - macOS `_asked_ax` / `_asked_screen`: the flag is set before the prompt call, so a duplicate
