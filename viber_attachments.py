@@ -95,6 +95,22 @@ def assign(items: list[tuple], groups: list[dict], bottom_edge: float = float("i
     return mine, left
 
 
+def card_buttons(text: list, others: list[list], groups: list[dict]) -> dict | None:
+    """The buttons of the link card whose text (rect) reaches below the feed: the card's picture
+    is above it, so they stand above the text too. A card's text is 16-24 px from the
+    buttons, and nothing else is inside the bubble they are the middle of."""
+    above = [g for g in groups if _cy(g["rect"]) < text[1]]
+    if not above or not above[-1]["forward"]:
+        return None
+    group = above[-1]
+    (l, _, r, _), middle = group["rect"], _cy(group["rect"])
+    if min(abs(text[0] - r - 20), abs(l - text[2] - 20)) > 10:
+        return None
+    top, bottom = 2 * middle - text[3] - 10, text[3] + 10
+    inside = [_cy(g["rect"]) for g in groups if g is not group] + [o[3] for o in others]
+    return None if any(top < y < bottom for y in inside) else group
+
+
 def bubble(row, buttons, pane, mine: bool) -> list[float]:
     """Where the row's bubble is: my buttons are left of it, other people's right of it."""
     l, t, r, b = row
@@ -234,7 +250,9 @@ def extent(img, buttons, mine: bool, view, bg) -> tuple[float, float] | None:
             else:
                 blank += 1
             y += step
-        return abs(end - middle), blank < 3  # (how far, did it run out of the view)
+        # (how far, did it run out of the view). Live: the view's last 5 rows are the message
+        # box's border, so a cut bubble seems to end just above them.
+        return abs(end - middle), blank < 3 or (step > 0 and bottom - end <= 8)
     (up, up_out), (down, down_out) = reach(-1), reach(1)
     half = max(up, down) if up_out or down_out else min(up, down)
     return (middle - half, middle + half) if half >= 8 else None

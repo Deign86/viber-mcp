@@ -167,6 +167,9 @@ def click_element(element_id: int, button: str = "left", double: bool = False) -
 # ------------------------------------------------------------------- message actions
 
 
+LINK = re.compile(r"https?://|www\.", re.I)
+
+
 def _messages(elements: list[dict]) -> list[dict]:
     """Visible messages of the open chat, top-to-bottom, from the UIA tree alone. A row that is
     neither text nor a photo with its "Remix image" button is kind "attachment" here (its side a
@@ -210,7 +213,7 @@ def _messages(elements: list[dict]) -> list[dict]:
         """Only a bubble with more than text gets the forward button: a link's preview card, or
         something sent with a caption."""
         t = m["rect"]
-        if re.search(r"https?://|www\.", m["text"], re.I):
+        if LINK.search(m["text"]):
             m["attachment"] = "link"
         elif (row[3] - row[1]) - (t[3] - t[1]) > 100:
             m.update(attachment=att.UNKNOWN, row=row, buttons=buttons, pane=pane)
@@ -242,8 +245,19 @@ def _messages(elements: list[dict]) -> list[dict]:
             # keeps over an album and below the feed.
     direct = by_parent.get(chat_i, [])
     likes = [k for k in direct if k["class"] == "QQuickLoader"]
+    groups = att.clusters(direct)
+    texts = [e for e in direct if is_text(e)]
+    # A link card cut by the feed's bottom: its picture and buttons show, its text may not.
+    for card in (t for t in texts if t["rect"][3] > view[3] and LINK.search(t["text"])):
+        others = [e["rect"] for e in direct if e is not card and (is_text(e) or e["class"] == "RemixImageButton")]
+        group = att.card_buttons(card["rect"], others, groups)
+        if group:
+            out.append({**make(card, None, likes), "buttons": group["rect"], "attachment": "link"})
+            texts.remove(card)
+            groups.remove(group)
+            break
     # Viber also keeps texts below the feed, but not their buttons: they'd take another bubble's.
-    texts = [e for e in direct if is_text(e) and e["rect"][1] < view[3]]
+    texts = [e for e in texts if e["rect"][1] < view[3]]
     parts = []  # (text, "Remix image" button) per loose bubble
     for image in (e for e in direct if e["class"] == "RemixImageButton"):
         l, _, _, bottom = image["rect"]  # a caption is 9 px under the button, the next bubble's text 20
@@ -252,7 +266,6 @@ def _messages(elements: list[dict]) -> list[dict]:
             texts.remove(caption)
         parts.append((caption, image))
     parts = sorted(parts + [(t, None) for t in texts], key=lambda p: (p[0] or p[1])["rect"][3])
-    groups = att.clusters(direct)
     owned, left = att.assign([((t or i)["rect"][1], (t or i)["rect"][3], i is not None) for t, i in parts], groups, view[3])
     for (text_el, image_el), group in zip(parts, owned):
         m = make(text_el, image_el, likes)

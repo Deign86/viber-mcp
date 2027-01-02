@@ -310,6 +310,36 @@ def test_live_pdf_cut_by_the_feeds_bottom_with_a_text_below_the_window():
     assert got == [{"from": "me", "kind": "file", "text": "", "name": "Lease.pd(", "size": "1.3 MB", "cut": True}]
 
 
+@pytest.mark.parametrize("down", [0, 9, 60])      # the text's top just inside the feed, or below it
+def test_live_link_card_cut_by_the_feeds_bottom_is_one_message(down):
+    # Live 2027-01-02: the card's picture was listed as a photo of ours, and the text lost its link.
+    els = [_ui("Edit", "QQuickTextEdit", [320, 924, 760, 950], 0),
+           _btn("RoundIconButton", 689, 813 + down, 715, 839 + down),
+           _btn("QQuickLoader", 723, 813 + down, 749, 839 + down),
+           _btn("QQuickLoader", 753, 813 + down, 767, 839 + down),
+           _ui("Edit", "TextEditItem", [791, 909 + down, 1061, 1042 + down], 0, "see https://example.com/a")]
+    assert _read(els, [], [([771, 600 + down, 1077, 907], None)], PANE) == [
+        {"from": "me", "kind": "text", "text": "see https://example.com/a", "attachment": "link"}]
+
+
+def test_a_file_above_a_separate_link_text_stays_a_file():
+    els = [_ui("Edit", "QQuickTextEdit", [320, 924, 760, 950], 0),
+           _ui("Edit", "TextEditItem", [791, 780, 1061, 808], 0, "here po"),
+           _btn("RoundIconButton", 689, 850, 715, 876), _btn("QQuickLoader", 723, 850, 749, 876),
+           _ui("Edit", "TextEditItem", [791, 915, 1061, 1042], 0, "see https://example.com/a")]
+    got = _read(els, [], [([771, 825, 1077, 901], MINE)], PANE)
+    assert [m["kind"] for m in got] == ["text", "attachment"]
+
+
+def test_a_picture_cut_by_the_message_boxs_border_is_cut():
+    img = _chat()
+    img.paste(_noise((306, 307)), (771, 600))
+    img.paste((42, 46, 50), (308, 907, 1093, 908))
+    img.paste(BG, (308, 908, 1093, 912))
+    got = att.extent(img, [689, 813, 767, 839], True, (308, 143, 1093, 912), BG)
+    assert got[1] > 912
+
+
 def test_live_scrolled_up_link_card_keeps_its_link():
     got = _read([_ui("Edit", "TextEditItem", [497, 364, 764, 611], 0, "here po https://drive.google.com/x"),
                  _btn("RoundIconButton", 421, 439, 447, 465), _btn("QQuickLoader", 455, 439, 481, 465)], [], [])
