@@ -504,7 +504,11 @@ invalid state before the fix.
   rows Viber keeps over an album and below the feed.
 - **Joining screens:** photos are all alike, so a run of them collapsed (live: 2 of 3 lost).
   `_merge_older` takes an overlap only if all of it moved by one distance, and picks among
-  several by comparing the two screenshots (`shift_error`).
+  several by the messages known by their words, then by comparing the screenshots (`shift_error`).
+- **Scroll step:** 10 notches moved the feed 810 px while it is 764 px high, so a photo or album
+  between two screens was never seen. `_notches` moves two thirds of the feed.
+- **Colours:** the chat background has a pattern (grey doodles on black), so a patch counts as
+  background by how many of its pixels are the commonest colour of the pane's right edge.
 - **Limits:** deleted-message notices are left out. File names are OCR. Sticker, GIF, voice,
   contact and location wording hasn't been seen on the live app.
 - **Tests:** `tests/test_attachments.py` (the `test_live_*` rows were captured 2027-01-02).

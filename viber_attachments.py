@@ -24,7 +24,10 @@ _EXT = (r"pdf|docx?|dotx?|xlsx?|xlsm|csv|pptx?|ppsx?|txt|rtf|odt|ods|odp|pages|n
         r"webm|mp3|m4a|wav|ogg|aac|amr|html?|xml|json|apk|exe|msi|eml|msg|vcf|ics")
 _FILE_NAME = re.compile(rf"^(.*\S)\s?\.\s?({_EXT})$", re.I)
 _SIZE = re.compile(r"^(\d+(?:[.,]\d+)?)\s?(bytes|[KMG]?B)$", re.I)
-_CLOCK = re.compile(r"^\d{1,2}[:.]?\d{2}\s?[AP]\.?M\.?$", re.I)
+# A bubble's own time as OCR gives it: "5:28 PM V/" (the ticks), "- 1:49 PM", "227 PM", "9.S6AM".
+_TIME = r"\d{1,2}[:.]?[\dS]{2}\s?[AP]\.?M\b"
+_CLOCK = re.compile(rf"^\W{{0,3}}{_TIME}\W*\w?\W*$", re.I)
+_MORE = re.compile(r"^\+\s?(\d{1,3})$")   # over an album's last visible photo
 _LENGTH_NO_COLON = re.compile(r"^(\d{1,2})([0-5]\d)$")
 _LENGTH = re.compile(r"^(?:\d{1,2}:)?\d{1,2}:\d{2}$")
 _CALL = re.compile(r"\b(missed|incoming|outgoing|cancell?ed|declined|unanswered)\b.*\bcall\b", re.I)
@@ -72,16 +75,19 @@ def _cy(rect) -> float:
     return (rect[1] + rect[3]) / 2
 
 
-def assign(items: list[list[float]], groups: list[dict]) -> tuple[list, list[dict]]:
+def assign(items: list[tuple], groups: list[dict], bottom_edge: float = float("inf")) -> tuple[list, list[dict]]:
     """Which buttons belong to which text/photo: ([buttons or None per item], the groups left
-    over, which are bubbles with neither). `items` are [top, bottom] spans, top to bottom. An
+    over, which are bubbles with neither). `items` are (top, bottom, is a photo), top to bottom. An
     item stands at the bottom of its bubble and the buttons at the bubble's middle, so an item's
-    buttons are the last ones no lower than its own bottom."""
+    buttons are the last ones no lower than its own bottom. The own buttons of a text reaching
+    below `bottom_edge` may be off the window: then the ones above it are another bubble's."""
     left = list(groups)
     mine: list = []
     above = float("-inf")
-    for top, bottom in items:
+    for top, bottom, photo in items:
         found = [g for g in left if above < _cy(g["rect"]) <= bottom + 8]
+        if found and not photo and bottom > bottom_edge and found[-1]["forward"] and _cy(found[-1]["rect"]) < top - 10:
+            found = []
         mine.append(found[-1] if found else None)
         if found:
             left.remove(found[-1])
@@ -157,7 +163,8 @@ def classify(lines: list[str], height: float, corner: str = "") -> dict:
         if _LENGTH.match(corner):
             return {"kind": "video", "length": corner}
         if clocks > 1:  # an album: every photo has its own time
-            return {"kind": "image", "count": clocks}
+            more = next((int(m.group(1)) for s in lines if (m := _MORE.match(s))), 0)
+            return {"kind": "image", "count": clocks + more}
     length = next((s for s in lines if _LENGTH.match(s)), None)
     # Without AM/PM on the row's own time, "17:28" could be that time and not a length.
     if length and clocks and height < _TALL:
@@ -174,52 +181,55 @@ def classify(lines: list[str], height: float, corner: str = "") -> dict:
     return {"kind": UNKNOWN, **({"seen": whole} if whole else {})}
 
 
-def _mean(img, x, y, size=8):
+def background(img, pane, view):
+    """The chat's background colour: the commonest one in the strip at the pane's right edge,
+    which no bubble reaches. The background can have a pattern (thin grey doodles on black)."""
+    l, t, r, b = (round(v) for v in (pane[2] - 14, view[1], pane[2] - 4, view[3]))
+    l, t, r, b = max(0, l), max(0, t), min(r, img.width), min(b, img.height)
+    if r <= l or b <= t:
+        return None
+    colours = img.crop((l, t, r, b)).convert("RGB").getcolors((r - l) * (b - t))
+    return max(colours)[1]
+
+
+def _bare(data: bytes, bg) -> float:
+    """How much of these RGB pixels is the background's own colour. At least 60% of a patch of
+    chat background is, whatever its pattern; of a bubble or a picture next to nothing."""
+    near = sum(abs(data[i] - bg[0]) <= 3 and abs(data[i + 1] - bg[1]) <= 3 and abs(data[i + 2] - bg[2]) <= 3
+               for i in range(0, len(data), 3))
+    return near * 3 / len(data)
+
+
+def _patch_drawn(img, bg, x, y, w, h) -> bool | None:
     x, y = round(x), round(y)
-    if x < 0 or y < 0 or x + size > img.width or y + size > img.height:
+    if bg is None or x < 0 or y < 0 or x + w > img.width or y + h > img.height:
         return None
-    data = img.crop((x, y, x + size, y + size)).convert("RGB").tobytes()
-    return [sum(data[c::3]) / (size * size) for c in range(3)]
+    return _bare(img.crop((x, y, x + w, y + h)).convert("RGB").tobytes(), bg) < 0.35
 
 
-def _unlike(a, b, by=6) -> bool:
-    return max(abs(a[i] - b[i]) for i in range(3)) > by
-
-
-def background(img, buttons):
-    """The chat's background colour, from just above a bubble's side buttons."""
-    return _mean(img, (buttons[0] + buttons[2]) / 2 - 4, buttons[1] - 14)
-
-
-def side_drawn(img, buttons) -> bool | None:
+def side_drawn(img, buttons, bg, view) -> bool | None:
     """True = a bubble is drawn right of the buttons (mine), False = left, None = can't tell."""
-    bg, y = background(img, buttons), _cy(buttons) - 4
-    right, left = _mean(img, buttons[2] + 14, y), _mean(img, buttons[0] - 22, y)
-    if None in (bg, right, left) or _unlike(right, bg) == _unlike(left, bg):
-        return None
-    return _unlike(right, bg)
+    y = min(_cy(buttons) - 8, view[3] - 18)
+    right = _patch_drawn(img, bg, buttons[2] + 10, y, 14, 16)
+    left = _patch_drawn(img, bg, buttons[0] - 24, y, 14, 16)
+    return None if None in (right, left) or right == left else right
 
 
-def extent(img, buttons, mine: bool, view) -> tuple[float, float] | None:
+def extent(img, buttons, mine: bool, view, bg) -> tuple[float, float] | None:
     """(top, bottom) of the bubble beside the buttons, by its pixels: up and down from its middle
     until the chat's background shows. None when nothing is drawn there. A bubble reaching out
     of `view` gets its true end from its other half (the buttons are at its middle)."""
-    bg = background(img, buttons)
     x = round(buttons[2] + 16 if mine else buttons[0] - 48)
     top, bottom = max(0, round(view[1])), min(img.height, round(view[3]))
     middle = round(_cy(buttons))
     if bg is None or x < 0 or x + 32 > img.width or not top < middle < bottom:
         return None
-    data = img.crop((x, top, x + 32, bottom)).convert("RGB").resize((4, bottom - top)).tobytes()
-
-    def drawn(y):
-        row = data[(y - top) * 12:(y - top) * 12 + 12]
-        return any(_unlike(row[i:i + 3], bg) for i in range(0, 12, 3))
+    data = img.crop((x, top, x + 32, bottom)).convert("RGB").tobytes()
 
     def reach(step):
         end, blank, y = middle, 0, middle
-        while top <= y < bottom and blank < 3:
-            if drawn(y):
+        while top <= y < bottom and blank < 3:  # two bubbles are 4 px apart
+            if _bare(data[(y - top) * 96:(y - top + 1) * 96], bg) < 0.35:
                 end, blank = y, 0
             else:
                 blank += 1
@@ -253,7 +263,7 @@ def picture_kind(img, box, bg) -> str | None:
     colours = len({tuple(v >> 4 for v in inside[i:i + 3]) for i in range(0, len(inside), 3)})
     if colours < 24:  # a card: a few flat colours
         return None
-    differ = sum(_unlike(_mean(img, x, y), bg, 10) for x in (l + 14, r - 22) for y in (t + 14, b - 22))
+    differ = sum(bool(_patch_drawn(img, bg, x, y, 8, 8)) for x in (l + 14, r - 22) for y in (t + 14, b - 22))
     return "image" if differ >= 3 else "sticker" if differ == 0 else None
 
 
@@ -279,6 +289,11 @@ def same(a: dict, b: dict) -> bool:
         return False
     x, y = a.get("name"), b.get("name")
     return not (x and y) or difflib.SequenceMatcher(None, x.lower(), y.lower()).ratio() >= 0.85
+
+
+def surely_same(a: dict, b: dict) -> bool:
+    """`same`, and by its words: a photo or a cut-off file could be any other."""
+    return same(a, b) and bool(a["text"] or (a.get("name") and b.get("name") and not (a.get("cut") or b.get("cut"))))
 
 
 def better(a: dict, b: dict) -> dict:

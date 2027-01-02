@@ -82,7 +82,7 @@ port-ready for Windows/Linux — see "Porting" below):
   search box; `message_search_rows` parses the OCR'd rows), `save_to_my_notes`, `open_my_notes`, `list_contacts`, `scroll_chat`,
   `scroll_chat_list` (backend `scroll(area, notches)`; Windows posts `WM_MOUSEWHEEL`, macOS sends
   real wheel events during a brief front hand-off),
-  `backread_chat` (`viber_ui.backread`: scrolls up 10 notches a screen from the newest, joins the
+  `backread_chat` (`viber_ui.backread`: scrolls up two thirds of the feed at a time from the newest, joins the
   UIA screens where the overlap moved by one distance (`_merge_older`, keeps repeated "ok"/photo rows), stops
   when the top stops moving twice; returns the whole chat oldest first, then jumps back down).
 - `viber_attachments.py` — **pure**: what an attachment bubble is. The UI tree shows a PDF, video,

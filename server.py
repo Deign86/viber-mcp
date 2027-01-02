@@ -325,7 +325,7 @@ def list_messages() -> dict:
     """List the messages visible in the open chat, read exactly from Viber's UI (not OCR).
 
     Each has n (1 = newest visible), from ("me"/"them"), kind and text. kind: "text", "image"
-    (count = photos in an album), "file" (name, size), "video"/"voice" (length), "sticker",
+    (count = about how many photos in an album), "file" (name, size), "video"/"voice" (length), "sticker",
     "gif", "location", "contact", "call", or "attachment" = one it couldn't identify (`seen` =
     what could be read on it; take a screenshot). A text with something attached also has
     `attachment` (its kind). `from_unsure` = whose it is couldn't be told.
@@ -335,7 +335,7 @@ def list_messages() -> dict:
 
 
 @viber_tool
-def backread_chat(screens: int = 40, until: str = "") -> dict:
+def backread_chat(screens: int = 60, until: str = "") -> dict:
     """Read the open chat's whole history, oldest first, exactly from Viber's UI (not OCR).
 
     Jumps to the newest message, scrolls up a screen at a time and stitches the screens
@@ -346,14 +346,14 @@ def backread_chat(screens: int = 40, until: str = "") -> dict:
     off the screen, so a letter can be wrong.
 
     Args:
-        screens: max screens to scroll up (each ~10 wheel notches).
+        screens: max screens to scroll up (each two thirds of the chat's height).
         until: optional text; stop once a message containing it has been read.
     """
     return viber_ui.backread(screens, until)
 
 
 @viber_tool
-def crm_snapshot(chat: str = "", screens: int = 15) -> dict:
+def crm_snapshot(chat: str = "", screens: int = 25) -> dict:
     """A short CRM digest of one chat, for the Notion CRM (Clients / Owners / Activity Log).
 
     Backreads the chat and returns only what a CRM row needs: the chat's name and kind

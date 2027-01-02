@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import viber_attachments as att  # noqa: E402
@@ -23,13 +23,23 @@ def _ui(kind, cls, rect, parent=None, text=""):
     return {"type": kind, "name": "", "class": cls, "text": text, "parent": parent, "rect": list(rect)}
 
 
-BG, MINE, THEIRS = (240, 240, 240), (215, 205, 250), (255, 255, 255)
+# Viber's dark theme: a black chat background with a pattern of thin grey doodles.
+BG, MINE, THEIRS = (0, 0, 0), (83, 69, 174), (31, 36, 43)
+
+
+def _chat():
+    img = Image.new("RGB", (W, H), BG)
+    draw = ImageDraw.Draw(img)
+    for x in range(-H, W, 23):
+        draw.line([(x, 0), (x + H, H)], fill=(52, 52, 52), width=2)
+        draw.line([(x + H, 0), (x, H)], fill=(35, 35, 35), width=1)
+    return img
 
 
 def _noise(size, seed=0):
     w, h = size
     img = Image.new("RGB", size)
-    img.putdata([((x * 7 + seed * 31) % 200, (y * 5 + seed * 17) % 200, (x * (y + seed)) % 200)
+    img.putdata([(30 + (x * 7 + seed * 31) % 200, 20 + (y * 5 + seed * 17) % 200, (x * (y + seed)) % 200)
                  for y in range(h) for x in range(w)])
     return img
 
@@ -54,8 +64,8 @@ class Feed:
     def elements(self):
         els = [_ui("Pane", "StackView", PANE), _ui("Edit", "QQuickTextEdit", [320, 900, 760, 940], 0)]
         loose = self.loose and self.offset
-        for _, (l, t, r, b), kind, content, mine in self._laid_out():
-            if b < 71 or t > 959:
+        for n, (l, t, r, b), kind, content, mine in self._laid_out():
+            if b < 71 or t > (1100 if loose and kind == "text" else 959):
                 continue
             row, mid = (0 if loose else len(els)), (t + b) / 2
             if not loose:
@@ -65,8 +75,11 @@ class Feed:
             if kind == "text":
                 els.append(_ui("Edit", "TextEditItem", [l + 12, t + 8, r - 12, b - 20], row, content))
             heart, forward = (725, 691) if mine else (686, 720)
-            els.append(_ui("Group", "QQuickLoader", [heart, mid - 13, heart + 26, mid + 13], row))
-            if kind != "text":
+            if 71 < mid < 959:
+                els.append(_ui("Group", "QQuickLoader", [heart, mid - 13, heart + 26, mid + 13], row))
+            if kind == "photo" and n % 2 and b < 959:  # only some have it, and only on screen
+                els.append(_ui("Button", "RemixImageButton", [l + 12, b - 32, l + 115, b - 8], row))
+            if kind != "text" and 71 < mid < 959:
                 els.append(_ui("Button", "RoundIconButton", [forward, mid - 13, forward + 26, mid + 13], row))
         return els
 
@@ -81,7 +94,7 @@ class Feed:
         return out
 
     def screenshot(self):
-        img = Image.new("RGB", (W, H), BG)
+        img = _chat()
         for n, (l, t, r, b), kind, _, mine in self._laid_out():
             if kind == "photo":
                 img.paste(_noise((r - l, b - t), n), (l, t))
@@ -91,7 +104,8 @@ class Feed:
 
     def scroll(self, area, notches):
         total = sum(r[0] for r in self.rows)
-        self.offset = max(0, min(self.offset + (self.step if notches > 0 else -10 ** 6),
+        by = self.step or 81 * notches     # the live app moves 81 px a notch
+        self.offset = max(0, min(self.offset + (by if notches > 0 else -10 ** 6),
                                  max(0, total - (self.BOTTOM - self.TOP))))
 
     def click_at(self, x, y, button="left", double=False):
@@ -150,7 +164,7 @@ def test_an_attachment_nobody_can_read_is_reported_not_dropped(use):
 
 def test_an_attachment_of_unknown_side_is_never_deleted(use, monkeypatch):
     fake = use(Feed([text("a"), STICKER]))
-    monkeypatch.setattr(fake, "screenshot", lambda: Image.new("RGB", (W, H), BG))
+    monkeypatch.setattr(fake, "screenshot", lambda: _chat())
     assert viber_ui.list_messages()["messages"][-1]["from_unsure"]
     with pytest.raises(viber_ui.UIError, match="Nothing was deleted"):
         viber_ui.unsend_message(n=1)
@@ -169,7 +183,7 @@ def test_a_chat_of_texts_costs_no_ocr(use):
 
 
 @pytest.mark.parametrize("loose", [True, False])
-@pytest.mark.parametrize("step", [170, 310, 420])
+@pytest.mark.parametrize("step", [170, 310, None])
 def test_backread_keeps_every_attachment_once_and_in_order(use, loose, step):
     # Live 2027-01-02: once scrolled, the parts of a bubble are loose, so a PDF further up was
     # still missed; and a run of photos collapsed into fewer.
@@ -203,12 +217,12 @@ def _lines(*rows):
 NARROW = [308, 71, 792, 959]                     # the chat pane with the info panel open
 
 
-def _read(els, lines, bubbles):
+def _read(els, lines, bubbles, pane=NARROW):
     """The messages of a captured screen; `bubbles` = (rect, colour or None for a picture)."""
-    img = Image.new("RGB", (W, H), BG)
+    img = _chat()
     for (l, t, r, b), colour in bubbles:
         img.paste(colour or _noise((r - l, b - t)), (l, t) if colour is None else (l, t, r, b))
-    msgs = viber_ui._messages([_ui("Pane", "StackView", NARROW), *els])
+    msgs = viber_ui._messages([_ui("Pane", "StackView", pane), *els])
     for m in msgs:
         if m.get("row"):
             viber_ui._identify(m, lines, img)
@@ -270,6 +284,32 @@ def test_live_scrolled_up_photos():
     assert got == [{"from": "me", "kind": "image", "text": "3BR unit"}]
 
 
+WIDE = [308, 71, 1093, 959]
+
+
+def test_live_text_right_under_a_photo_is_its_own_message():
+    got = _read([_btn("RemixImageButton", 372, 370, 475, 394), _btn("RoundIconButton", 694, 245, 720, 271),
+                 _btn("QQuickLoader", 660, 245, 686, 271), _ui("Edit", "TextEditItem", [372, 414, 509, 433], 0, "ok po"),
+                 _btn("QQuickLoader", 525, 423, 551, 449)], [], [], WIDE)
+    assert [(m["kind"], m["text"]) for m in got] == [("image", ""), ("text", "ok po")]
+
+
+def test_live_big_album_counts_the_ones_behind_the_plus():
+    times = [("- 1:49 PM" if not i else "1:49 PM", x, y, .04, .01) for i, (x, y) in enumerate(
+        (x, y) for y in (.6184, .7311, .8438) for x in (.3778, .4768, .5758))]
+    got = _read([_btn("RoundIconButton", 693, 659, 719, 685)], _lines(*times, ("+6", .5640, .7999, .0241, .0186)),
+                [([360, 508, 690, 836], None)], WIDE)
+    assert got == [{"from": "them", "kind": "image", "text": "", "count": 15}]
+
+
+def test_live_pdf_cut_by_the_feeds_bottom_with_a_text_below_the_window():
+    got = _read([_ui("Edit", "TextEditItem", [372, 967, 819, 1005], 0, "next one"), _ui("Edit", "QQuickTextEdit", [400, 919, 900, 940], 0),
+                 _btn("RoundIconButton", 746, 873, 772, 899), _btn("QQuickLoader", 780, 873, 806, 899)],
+                _lines(("Lease.pd(", .7911, .8893, .1530, .0150), ("1.3 MB", .7911, .9116, .0391, .0114)),
+                [([810, 848, 1077, 924], MINE)], WIDE)
+    assert got == [{"from": "me", "kind": "file", "text": "", "name": "Lease.pd(", "size": "1.3 MB", "cut": True}]
+
+
 def test_live_scrolled_up_link_card_keeps_its_link():
     got = _read([_ui("Edit", "TextEditItem", [497, 364, 764, 611], 0, "here po https://drive.google.com/x"),
                  _btn("RoundIconButton", 421, 439, 447, 465), _btn("QQuickLoader", 455, 439, 481, 465)], [], [])
@@ -309,11 +349,11 @@ def test_classify(lines, height, want):
 
 def test_picture_or_sticker():
     box = (781, 323, 1077, 571)
-    img = Image.new("RGB", (W, H), BG)
+    img = _chat()
     assert att.picture_kind(img, box, BG) is None                    # an empty bubble
     img.paste(_noise((296, 248)), (781, 323))
     assert att.picture_kind(img, box, BG) == "image"
-    img = Image.new("RGB", (W, H), BG)
+    img = _chat()
     img.paste(_noise((200, 160)), (830, 365))                        # a picture with the chat around it
     assert att.picture_kind(img, box, BG) == "sticker"
     assert att.picture_kind(img, (781, -40, 1077, 200), BG) is None  # cut off: can't tell

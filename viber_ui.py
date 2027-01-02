@@ -232,6 +232,7 @@ def _messages(elements: list[dict]) -> list[dict]:
             if text_el or image_el:
                 delivered = any(k["class"] == "AbstractButton" for k in kids) if image_el else None
                 m = make(text_el, image_el, likes, delivered)
+                m["buttons"] = buttons
                 if text_el and not image_el and any(k["class"] == "RoundIconButton" for k in kids):
                     with_caption(m, row, buttons)
                 out.append(m)
@@ -241,25 +242,27 @@ def _messages(elements: list[dict]) -> list[dict]:
             # keeps over an album and below the feed.
     direct = by_parent.get(chat_i, [])
     likes = [k for k in direct if k["class"] == "QQuickLoader"]
-    texts = [e for e in direct if is_text(e)]
+    # Viber also keeps texts below the feed, but not their buttons: they'd take another bubble's.
+    texts = [e for e in direct if is_text(e) and e["rect"][1] < view[3]]
     parts = []  # (text, "Remix image" button) per loose bubble
     for image in (e for e in direct if e["class"] == "RemixImageButton"):
-        l, _, _, bottom = image["rect"]  # a caption stands right under the button
-        caption = next((t for t in texts if 0 <= t["rect"][1] - bottom <= 20 and abs(t["rect"][0] - l) <= 20), None)
+        l, _, _, bottom = image["rect"]  # a caption is 9 px under the button, the next bubble's text 20
+        caption = next((t for t in texts if 0 <= t["rect"][1] - bottom <= 14 and abs(t["rect"][0] - l) <= 20), None)
         if caption is not None:
             texts.remove(caption)
         parts.append((caption, image))
     parts = sorted(parts + [(t, None) for t in texts], key=lambda p: (p[0] or p[1])["rect"][3])
-    groups = att.clusters([e for e in direct if view[1] < _mid(e["rect"])[1]])
-    owned, left = att.assign([[(t or i)["rect"][1], (t or i)["rect"][3]] for t, i in parts], groups)
+    groups = att.clusters(direct)
+    owned, left = att.assign([((t or i)["rect"][1], (t or i)["rect"][3], i is not None) for t, i in parts], groups, view[3])
     for (text_el, image_el), group in zip(parts, owned):
         m = make(text_el, image_el, likes)
+        m["buttons"] = group and group["rect"]
         if group and group["forward"] and text_el and not image_el:
             middle, bottom = _mid(group["rect"])[1], text_el["rect"][3] + 10
             with_caption(m, [pane[0], 2 * middle - bottom, pane[2], bottom], group["rect"])
         out.append(m)
     for group in left:
-        if group["forward"]:
+        if group["forward"] and _mid(group["rect"])[1] > view[1]:  # not one in the chat's header
             rect = group["rect"]
             middle = _mid(rect)[1]
             level = [k for k in likes if abs(_mid(k["rect"])[1] - middle) <= 4]
@@ -330,7 +333,7 @@ def _read_messages(b=None) -> tuple[list[dict], object]:
 def _identify(m: dict, lines: list[dict], img) -> None:
     """Fill in an attachment's side, kind, name, ... from the OCR lines and pixels of its row."""
     (vl, vt, vr, vb), row, buttons = m["view"], m["row"], m["buttons"]
-    bg = att.background(img, buttons)
+    bg = att.background(img, m["pane"], m["view"])
     if m["text"]:  # sent with a caption: what it is stands above the caption
         l, t, right, _ = m["rect"]
         above = att.join_line([o for o in lines if o["x"] >= l - 20 and o["x"] + o["w"] <= right + 20
@@ -351,14 +354,14 @@ def _identify(m: dict, lines: list[dict], img) -> None:
         m.update(call, mine=not re.search(r"missed|incoming", call["seen"], re.I),
                  rect=[buttons[0] - 100, middle - 20, buttons[2], middle + 20])
         return
-    side = att.side_drawn(img, buttons)
+    side = att.side_drawn(img, buttons, bg, m["view"])
     if side is None:
         side = att.side_of(inside(middle - 38, middle + 38), buttons)
     if side is None and not att.side_is_clear(buttons, m["pane"]):
         m["from_unsure"] = True
     m["mine"] = m["mine"] if side is None else side
     if m["loose"]:
-        tall = att.extent(img, buttons, m["mine"], (vl, vt, vr, vb))
+        tall = att.extent(img, buttons, m["mine"], m["view"], bg)
         if tall:
             row = m["row"] = [row[0], tall[0], row[2], tall[1]]
     m["rect"] = att.bubble(row, buttons, m["pane"], m["mine"])
@@ -402,8 +405,14 @@ def _row(m: dict) -> dict:
 
 
 def _placed(msgs: list[dict]) -> list[dict]:
-    """Backread rows with where each is on screen ("y"), which is how screens are joined."""
-    return [{**_row(m), "y": _mid(m.get("buttons") or m["rect"])[1]} for m in _in_view(msgs)]
+    """Backread rows with where each is on screen ("y"), which is how screens are joined: a
+    text's own middle, otherwise the bubble's (its buttons), since a photo's "Remix image"
+    button can be off one screen and on the next."""
+    def y(m):
+        if m["text"] and not m["image_rect"]:
+            return _mid(m["rect"])[1]
+        return _mid(m["buttons"])[1] if m.get("buttons") else None
+    return [{**_row(m), **({} if y(m) is None else {"y": y(m)})} for m in _in_view(msgs)]
 
 
 def _in_view(msgs: list[dict]) -> list[dict]:
@@ -417,7 +426,8 @@ def _merge_older(acc: list[dict], screen: list[dict], misfit=None) -> tuple[list
     screen's bottom is acc's top. Returns (merged, overlapped).
 
     Photos are all alike, so with positions ("y") an overlap counts only if all of it moved by
-    the same distance; of several, `misfit(distance)` (the screenshots compared) picks one.
+    the same distance. Of several, the one with the most messages known by their words wins,
+    then the one where the screenshots fit (`misfit(distance)`).
     Otherwise the longest overlap is taken, so repeated texts ("ok") aren't dropped the way a
     seen-set would drop them."""
     fits = []
@@ -425,21 +435,25 @@ def _merge_older(acc: list[dict], screen: list[dict], misfit=None) -> tuple[list
         tail = screen[len(screen) - k:]
         if not all(att.same(x, y) for x, y in zip(tail, acc)):
             continue
-        if all("y" in m for m in tail + acc[:k]):
-            moved = [x["y"] - y["y"] for x, y in zip(tail, acc)]
+        moved = [x["y"] - y["y"] for x, y in zip(tail, acc) if "y" in x and "y" in y]
+        if moved:
             if max(moved) - min(moved) <= 6 and min(moved) >= -3:
-                fits.append((k, moved[0]))
+                fits.append((k, moved[0], sum(att.surely_same(x, y) for x, y in zip(tail, acc))))
                 continue
         if any(m["text"] for m in tail):  # a resized photo moves the rest; the words still match
-            fits.append((k, None))
+            fits.append((k, None, 0))
     placed = [f for f in fits if f[1] is not None]
-    if len(placed) > 1 and misfit is not None:
-        placed.sort(key=lambda f: misfit(f[1]))  # stable: a tie keeps the longest
-    k, moved = (placed or fits or [(0, None)])[0]
+    if len(placed) > 1:
+        most = max(f[2] for f in placed)
+        placed = [f for f in placed if f[2] == most]
+        if len(placed) > 1 and misfit is not None:
+            placed.sort(key=lambda f: misfit(f[1]))  # stable: a tie keeps the longest
+    k, moved, _ = (placed or fits or [(0, None, 0)])[0]
     # An attachment half off one screen is whole on the other: keep the better reading.
     joined = []
     for x, y in zip(screen[len(screen) - k:], acc):
-        joined.append({**att.better(y, x), **({"y": x["y"]} if "y" in x else {})})
+        kept = {key: v for key, v in att.better(y, x).items() if key != "y"}
+        joined.append({**kept, **({"y": x["y"]} if "y" in x else {})})
     rest = [{**{key: v for key, v in m.items() if key != "y"},
              **({"y": m["y"] + moved} if moved is not None and "y" in m else {})} for m in acc[k:]]
     return screen[:len(screen) - k] + joined + rest, k > 0
@@ -452,7 +466,13 @@ def _feed_position(elements: list[dict]) -> tuple:
                  if e["class"] in ("FeedDelegate", "RemixImageButton", "RoundIconButton") or e["class"].startswith("TextEditItem"))
 
 
-def backread(screens: int = 40, until: str = "") -> dict:
+def _notches(view) -> int:
+    """Wheel notches that move the feed by two thirds of its height (live: 81 px a notch). 10 at
+    a time moved 810 px past a 764 px feed, so a photo or album between two screens was missed."""
+    return max(3, min(10, int((view[3] - view[1]) * 0.66 / 81)))
+
+
+def backread(screens: int = 60, until: str = "") -> dict:
     """The open chat's history, oldest first: jump to the newest message, then scroll up a
     screen at a time, stitching the screens together, until the chat's first message (the feed
     stops moving: a message taller than the screen shows nothing new either, but it moves), `until` text shows up, or `screens` runs out. Ends back at the newest."""
@@ -464,6 +484,7 @@ def backread(screens: int = 40, until: str = "") -> dict:
         return [_row(m) for m in _in_view(msgs)]
     first, shot = _read_messages(b)
     acc = _placed(first)
+    notches = _notches(first[0]["view"]) if first else 6
     gaps, stalls, reached_top, scrolled, matched_until = 0, 0, False, False, False
     for _ in range(max(1, int(screens))):
         if want and any(want in m["text"].lower() for m in acc):
@@ -471,7 +492,7 @@ def backread(screens: int = 40, until: str = "") -> dict:
             break
         els = b.elements()
         before, position = rows(_messages(els)), _feed_position(els)
-        b.scroll("chat", 10)
+        b.scroll("chat", notches)
         scrolled = True
         # Viber renders older history in chunks a moment after the wheel; keep the polled screen
         # so we don't walk the UIA/AX tree two extra times per scroll step. Attachments are
