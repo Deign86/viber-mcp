@@ -324,10 +324,11 @@ def list_contacts() -> dict:
 def list_messages() -> dict:
     """List the messages visible in the open chat, read exactly from Viber's UI (not OCR).
 
-    Each has n (1 = newest visible), from ("me"/"them"), kind and text. kind: "text", "image",
-    "file" (with name, size), "video"/"voice" (length), "sticker", "gif", "location", "contact",
-    "call", "deleted", or "attachment" = one it couldn't identify (`seen` = what could be read
-    on it; take a screenshot). `from_unsure` = whose it is couldn't be read either. A text with something attached also has `attachment` (its kind).
+    Each has n (1 = newest visible), from ("me"/"them"), kind and text. kind: "text", "image"
+    (count = photos in an album), "file" (name, size), "video"/"voice" (length), "sticker",
+    "gif", "location", "contact", "call", or "attachment" = one it couldn't identify (`seen` =
+    what could be read on it; take a screenshot). A text with something attached also has
+    `attachment` (its kind). `from_unsure` = whose it is couldn't be told.
     Use the n values with unsend_message / open_image. Scroll with scroll_chat for older ones.
     """
     return viber_ui.list_messages()

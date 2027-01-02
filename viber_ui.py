@@ -199,47 +199,71 @@ def _messages(elements: list[dict]) -> list[dict]:
             "delivered": delivered,
         }
 
+    def attachment(row, buttons, likes, loose=False):
+        mine = att.looks_mine(buttons, pane)
+        return {"kind": att.UNKNOWN, "text": "", "mine": mine, "rect": att.bubble(row, buttons, pane, mine),
+                "image_rect": None, "view": view, "delivered": None,
+                "like_rect": next((k["rect"] for k in likes), None),
+                "row": row, "loose": loose, "buttons": buttons, "pane": pane}
+
+    def with_caption(m, row, buttons):
+        """Only a bubble with more than text gets the forward button: a link's preview card, or
+        something sent with a caption."""
+        t = m["rect"]
+        if re.search(r"https?://|www\.", m["text"], re.I):
+            m["attachment"] = "link"
+        elif (row[3] - row[1]) - (t[3] - t[1]) > 100:
+            m.update(attachment=att.UNKNOWN, row=row, buttons=buttons, pane=pane)
+
     def is_text(e):
         return e["class"].startswith("TextEditItem") and e["text"]
 
     out = []
-    chat_i = elements.index(chat)
-    # Viber exposes messages either wrapped in a FeedDelegate each, or (depending on how the
-    # list was laid out) as direct children of the chat pane. Handle both.
+    chat_i, pane = elements.index(chat), chat["rect"]
+    # Viber wraps each of the newest messages in a FeedDelegate; once the chat is scrolled most
+    # or all of their parts are loose, direct children of the chat pane. Handle both, and a mix.
     for i, el in enumerate(elements):
         if el["class"] == "FeedDelegate":
             kids = by_parent.get(i, [])
             text_el = next((k for k in kids if is_text(k)), None)
             image_el = next((k for k in kids if k["class"] == "RemixImageButton"), None)
-            row = el["rect"]
-            buttons = att.side_buttons(kids)
-            if not (text_el or image_el):
-                # Date separators and notices ("Ana joined") have nothing under them and are low.
-                if kids or row[3] - row[1] > att.NOTICE_MAX:
-                    mine = att.looks_mine(buttons, chat["rect"])
-                    out.append({"kind": att.UNKNOWN, "text": "", "mine": mine,
-                                "rect": att.bubble(row, buttons, chat["rect"], mine),
-                                "image_rect": None, "view": view, "delivered": None,
-                                "like_rect": next((k["rect"] for k in kids if k["class"] == "QQuickLoader"), None),
-                                "row": row, "buttons": buttons, "pane": chat["rect"]})
-            else:
+            row, buttons = el["rect"], att.side_buttons(kids)
+            likes = [k for k in kids if k["class"] == "QQuickLoader"]
+            if text_el or image_el:
                 delivered = any(k["class"] == "AbstractButton" for k in kids) if image_el else None
-                m = make(text_el, image_el, [k for k in kids if k["class"] == "QQuickLoader"], delivered)
-                # Only a bubble with more than text gets the forward button: a link's preview
-                # card, or something sent with a caption.
+                m = make(text_el, image_el, likes, delivered)
                 if text_el and not image_el and any(k["class"] == "RoundIconButton" for k in kids):
-                    if re.search(r"https?://|www\.", text_el["text"], re.I):
-                        m["attachment"] = "link"
-                    elif (row[3] - row[1]) - (text_el["rect"][3] - text_el["rect"][1]) > 100:
-                        m.update(attachment=att.UNKNOWN, row=row, buttons=buttons, pane=chat["rect"])
+                    with_caption(m, row, buttons)
                 out.append(m)
+            elif buttons:
+                out.append(attachment(row, buttons, likes))
+            # Nothing under it: a date, a notice ("Ana joined"), or one of the empty rows Viber
+            # keeps over an album and below the feed.
     direct = by_parent.get(chat_i, [])
     likes = [k for k in direct if k["class"] == "QQuickLoader"]
-    for el in direct:
-        if is_text(el):
-            out.append(make(el, None, likes))
-        elif el["class"] == "RemixImageButton":
-            out.append(make(None, el, likes))
+    texts = [e for e in direct if is_text(e)]
+    parts = []  # (text, "Remix image" button) per loose bubble
+    for image in (e for e in direct if e["class"] == "RemixImageButton"):
+        l, _, _, bottom = image["rect"]  # a caption stands right under the button
+        caption = next((t for t in texts if 0 <= t["rect"][1] - bottom <= 20 and abs(t["rect"][0] - l) <= 20), None)
+        if caption is not None:
+            texts.remove(caption)
+        parts.append((caption, image))
+    parts = sorted(parts + [(t, None) for t in texts], key=lambda p: (p[0] or p[1])["rect"][3])
+    groups = att.clusters([e for e in direct if view[1] < _mid(e["rect"])[1]])
+    owned, left = att.assign([[(t or i)["rect"][1], (t or i)["rect"][3]] for t, i in parts], groups)
+    for (text_el, image_el), group in zip(parts, owned):
+        m = make(text_el, image_el, likes)
+        if group and group["forward"] and text_el and not image_el:
+            middle, bottom = _mid(group["rect"])[1], text_el["rect"][3] + 10
+            with_caption(m, [pane[0], 2 * middle - bottom, pane[2], bottom], group["rect"])
+        out.append(m)
+    for group in left:
+        if group["forward"]:
+            rect = group["rect"]
+            middle = _mid(rect)[1]
+            level = [k for k in likes if abs(_mid(k["rect"])[1] - middle) <= 4]
+            out.append(attachment([pane[0], middle - 38, pane[2], middle + 38], rect, level, loose=True))
     out.sort(key=lambda m: m["rect"][1])
     for n, m in enumerate(reversed(out), start=1):
         m["n"] = n  # 1 = newest visible
@@ -274,70 +298,90 @@ def jump_to_latest() -> dict:
 def read_messages(b=None) -> list[dict]:
     """`_messages`, with the attachments identified from what their bubbles show: kind "file"
     (name, size), "video"/"voice" (length), "image", "sticker", "gif", "location", "contact",
-    "call", "deleted", or still "attachment" when that can't be told. OCR runs only when there
+    "call", or still "attachment" when that can't be told. OCR runs only when there
     is an attachment on screen. Order and count are `_messages`' own, so n is the same in both."""
+    return _read_messages(b)[0]
+
+
+def _read_messages(b=None) -> tuple[list[dict], object]:
+    """(read_messages, the screenshot they were read from or None)."""
     b = b or _backend()
     for _ in range(3):
         msgs = _messages(b.elements())
         rows = [m for m in msgs if m.get("row")]
         if not rows:
-            return msgs
+            return msgs, None
         l, t, r, bottom = rows[0]["view"]
         try:
             lines = _ocr_px((l, t, r, bottom))
             img = b.screenshot()
         except (NotImplementedError, AttributeError, OCRError):
-            return msgs  # still listed, as unrecognised
+            return msgs, None  # still listed, as unrecognised
         if [m["rect"] for m in _messages(b.elements())] == [m["rect"] for m in msgs]:
             break  # the feed didn't move between the tree and the picture
         time.sleep(0.2)
     else:
-        return msgs
+        return msgs, None
     for m in rows:
         _identify(m, lines, img)
-    return msgs
+    return msgs, img
 
 
 def _identify(m: dict, lines: list[dict], img) -> None:
-    """Fill in an attachment's kind, name, ... from the OCR lines and pixels of its row."""
-    (vl, vt, vr, vb), row = m["view"], m["row"]
+    """Fill in an attachment's side, kind, name, ... from the OCR lines and pixels of its row."""
+    (vl, vt, vr, vb), row, buttons = m["view"], m["row"], m["buttons"]
+    bg = att.background(img, buttons)
     if m["text"]:  # sent with a caption: what it is stands above the caption
         l, t, right, _ = m["rect"]
-        above = [o["text"] for o in lines if o["x"] >= l - 20 and o["x"] + o["w"] <= right + 20
-                 and max(row[1], vt) <= o["y"] and o["y"] + o["h"] <= t]
-        found = att.classify(above, t - row[1])
-        if found["kind"] == att.UNKNOWN and row[1] >= vt and att.picture_kind(img, (l, row[1], right, t - 8)):
+        above = att.join_line([o for o in lines if o["x"] >= l - 20 and o["x"] + o["w"] <= right + 20
+                               and max(row[1], vt) <= o["y"] and o["y"] + o["h"] <= t])
+        found = att.classify([o["text"] for o in above], t - row[1], _corner(above, row[1], l))
+        if found["kind"] == att.UNKNOWN and row[1] >= vt and att.picture_kind(img, (l, row[1], right, t - 8), bg):
             found = {"kind": "image"}
         m.update({k: v for k, v in found.items() if k != "kind"}, attachment=found["kind"])
         return
+
+    def inside(top, bottom):
+        return [o for o in lines if o["x"] >= vl and max(top, vt) <= o["y"] + o["h"] / 2 < min(bottom, vb)
+                and not att.DELETED.search(o["text"])]
+    middle = _mid(buttons)[1]
+    # A call is a pill in the middle of the pane with its button inside: only its words tell.
+    call = att.classify([o["text"] for o in att.join_line(inside(middle - 20, middle + 10))], 0)
+    if call["kind"] == "call":
+        m.update(call, mine=not re.search(r"missed|incoming", call["seen"], re.I),
+                 rect=[buttons[0] - 100, middle - 20, buttons[2], middle + 20])
+        return
+    side = att.side_drawn(img, buttons)
+    if side is None:
+        side = att.side_of(inside(middle - 38, middle + 38), buttons)
+    if side is None and not att.side_is_clear(buttons, m["pane"]):
+        m["from_unsure"] = True
+    m["mine"] = m["mine"] if side is None else side
+    if m["loose"]:
+        tall = att.extent(img, buttons, m["mine"], (vl, vt, vr, vb))
+        if tall:
+            row = m["row"] = [row[0], tall[0], row[2], tall[1]]
+    m["rect"] = att.bubble(row, buttons, m["pane"], m["mine"])
     m["cut"] = row[1] < vt or row[3] > vb
-    top, bottom = max(row[1], vt), min(row[3], vb)
-    here = sorted((o for o in lines if o["x"] >= vl and top <= o["y"] + o["h"] / 2 < bottom), key=lambda o: o["y"])
-    side = att.side_of(here, m["buttons"])
-    if side is None and m["buttons"] is not None and not att.side_is_clear(m["buttons"], m["pane"]):
-        # Nothing readable, and the buttons are mid-pane: is there a picture on just one side?
-        drawn = [mine for mine in (True, False)
-                 if att.picture_kind(img, att.bubble(row, m["buttons"], m["pane"], mine))]
-        if len(drawn) == 1:
-            side = drawn[0]
-        else:
-            m["from_unsure"] = True
-    if side is not None and side != m["mine"]:
-        m["mine"] = side
-        m["rect"] = att.bubble(row, m["buttons"], m["pane"], side)
-    if m["buttons"] is not None:  # not the select circle between the bubble and the pane's edge
-        bl, _, br, _ = m["rect"]
-        here = [o for o in here if (o["x"] >= bl - 8 if m["mine"] else o["x"] + o["w"] <= br + 8)]
-    m.update(att.classify([o["text"] for o in here], row[3] - row[1]))
-    if m["kind"] == att.UNKNOWN and not m["cut"] and m["buttons"] is not None:
-        kind = att.picture_kind(img, m["rect"])
+    bl, bt, br, bb = m["rect"]
+    here = att.join_line([o for o in inside(bt, bb)
+                          if (o["x"] >= bl - 8 if m["mine"] else o["x"] + o["w"] <= br + 8)])
+    left = bl if m["mine"] else min((o["x"] for o in here), default=bl)
+    m.update(att.classify([o["text"] for o in here], bb - bt, _corner(here, bt, left)))
+    if m["kind"] == att.UNKNOWN and not m["cut"]:
+        kind = att.picture_kind(img, m["rect"], bg)
         if kind:
             m["kind"] = kind
             m.pop("seen", None)  # what OCR made of a picture is noise
 
 
+def _corner(lines: list[dict], top: float, left: float) -> str:
+    """The line in a bubble's top left corner, or ""."""
+    return next((o["text"] for o in lines if o["y"] - top <= 32 and o["x"] - left <= 40), "")
+
+
 def _details(m: dict) -> dict:
-    return {k: m[k] for k in ("attachment", "name", "size", "length", "seen", "from_unsure") if m.get(k)}
+    return {k: m[k] for k in ("attachment", "name", "size", "length", "count", "seen", "from_unsure") if m.get(k)}
 
 
 def list_messages() -> dict:
@@ -357,30 +401,55 @@ def _row(m: dict) -> dict:
     return {**row, "cut": True} if m.get("cut") else row
 
 
+def _placed(msgs: list[dict]) -> list[dict]:
+    """Backread rows with where each is on screen ("y"), which is how screens are joined."""
+    return [{**_row(m), "y": _mid(m.get("buttons") or m["rect"])[1]} for m in _in_view(msgs)]
+
+
 def _in_view(msgs: list[dict]) -> list[dict]:
-    """Without the messages wholly above or below the feed: Viber keeps some texts there but not
-    the attachments between them, so joining screens on those would lose the attachments."""
-    return [m for m in msgs if m["rect"][3] > m["view"][1] and m["rect"][1] < m["view"][3]]
+    """Without the messages wholly above the feed: Viber keeps some texts there but not every
+    attachment between them, so joining screens on those would lose the attachments."""
+    return [m for m in msgs if m["rect"][3] > m["view"][1]]
 
 
-def _merge_older(acc: list[dict], screen: list[dict]) -> tuple[list[dict], bool]:
-    """Prepend what `screen` (oldest first, scrolled further up) shows above `acc`. They are
-    joined at their longest overlap — screen's bottom = acc's top — so repeated texts ("ok",
-    photos) aren't dropped the way a seen-set would drop them. Returns (merged, overlapped)."""
+def _merge_older(acc: list[dict], screen: list[dict], misfit=None) -> tuple[list[dict], bool]:
+    """Prepend what `screen` (oldest first, scrolled further up) shows above `acc`, joined where
+    screen's bottom is acc's top. Returns (merged, overlapped).
+
+    Photos are all alike, so with positions ("y") an overlap counts only if all of it moved by
+    the same distance; of several, `misfit(distance)` (the screenshots compared) picks one.
+    Otherwise the longest overlap is taken, so repeated texts ("ok") aren't dropped the way a
+    seen-set would drop them."""
+    fits = []
     for k in range(min(len(acc), len(screen)), 0, -1):
         tail = screen[len(screen) - k:]
-        if all(att.same(x, y) for x, y in zip(tail, acc)):
-            # An attachment half off one screen is whole on the other: keep the better reading.
-            joined = [att.better(y, x) for x, y in zip(tail, acc)]
-            return screen[:len(screen) - k] + joined + acc[k:], True
-    return screen + acc, False
+        if not all(att.same(x, y) for x, y in zip(tail, acc)):
+            continue
+        if all("y" in m for m in tail + acc[:k]):
+            moved = [x["y"] - y["y"] for x, y in zip(tail, acc)]
+            if max(moved) - min(moved) <= 6 and min(moved) >= -3:
+                fits.append((k, moved[0]))
+                continue
+        if any(m["text"] for m in tail):  # a resized photo moves the rest; the words still match
+            fits.append((k, None))
+    placed = [f for f in fits if f[1] is not None]
+    if len(placed) > 1 and misfit is not None:
+        placed.sort(key=lambda f: misfit(f[1]))  # stable: a tie keeps the longest
+    k, moved = (placed or fits or [(0, None)])[0]
+    # An attachment half off one screen is whole on the other: keep the better reading.
+    joined = []
+    for x, y in zip(screen[len(screen) - k:], acc):
+        joined.append({**att.better(y, x), **({"y": x["y"]} if "y" in x else {})})
+    rest = [{**{key: v for key, v in m.items() if key != "y"},
+             **({"y": m["y"] + moved} if moved is not None and "y" in m else {})} for m in acc[k:]]
+    return screen[:len(screen) - k] + joined + rest, k > 0
 
 
 def _feed_position(elements: list[dict]) -> tuple:
-    """Where the feed's items are on screen (messages, and the rows of files and dates that
-    `_messages` doesn't read). The same after a scroll = the feed didn't move."""
+    """Where the feed's items are on screen (messages, dates, and the buttons beside loose
+    bubbles). The same after a scroll = the feed didn't move."""
     return tuple(tuple(e["rect"]) for e in elements
-                 if e["class"] in ("FeedDelegate", "RemixImageButton") or e["class"].startswith("TextEditItem"))
+                 if e["class"] in ("FeedDelegate", "RemixImageButton", "RoundIconButton") or e["class"].startswith("TextEditItem"))
 
 
 def backread(screens: int = 40, until: str = "") -> dict:
@@ -393,7 +462,8 @@ def backread(screens: int = 40, until: str = "") -> dict:
 
     def rows(msgs):
         return [_row(m) for m in _in_view(msgs)]
-    acc = rows(read_messages(b))
+    first, shot = _read_messages(b)
+    acc = _placed(first)
     gaps, stalls, reached_top, scrolled, matched_until = 0, 0, False, False, False
     for _ in range(max(1, int(screens))):
         if want and any(want in m["text"].lower() for m in acc):
@@ -414,8 +484,15 @@ def backread(screens: int = 40, until: str = "") -> dict:
             return msgs if moved else None
         polled = _poll(scrolled_screen, timeout=2.0, first=0.15)
         if polled is None or any(m.get("row") for m in polled):
-            polled = read_messages(b)
-        merged, overlapped = _merge_older(acc, rows(polled))
+            polled, now = _read_messages(b)
+        else:
+            now = None
+        misfit = None
+        if shot is not None and now is not None and polled and shot.size == now.size:
+            def misfit(dy, a=shot, c=now, box=polled[0]["view"]):
+                return att.shift_error(a, c, box, dy)
+        shot = now
+        merged, overlapped = _merge_older(acc, _placed(polled), misfit)
         added, acc = len(merged) - len(acc), merged
         if not added:
             if _feed_position(b.elements()) != position:
@@ -440,7 +517,7 @@ def backread(screens: int = 40, until: str = "") -> dict:
         "gaps": gaps,
         "note": "Oldest first. reached_top=false: older messages exist (raise screens). gaps>0: a "
                 "scroll skipped past some messages without overlap.",
-        "messages": [{"i": i, **{k: v for k, v in m.items() if k != "cut"}}
+        "messages": [{"i": i, **{k: v for k, v in m.items() if k not in ("cut", "y")}}
                      for i, m in enumerate(acc, start=1)],
     }
 

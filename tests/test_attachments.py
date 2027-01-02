@@ -23,53 +23,71 @@ def _ui(kind, cls, rect, parent=None, text=""):
     return {"type": kind, "name": "", "class": cls, "text": text, "parent": parent, "rect": list(rect)}
 
 
+BG, MINE, THEIRS = (240, 240, 240), (215, 205, 250), (255, 255, 255)
+
+
+def _noise(size, seed=0):
+    w, h = size
+    img = Image.new("RGB", size)
+    img.putdata([((x * 7 + seed * 31) % 200, (y * 5 + seed * 17) % 200, (x * (y + seed)) % 200)
+                 for y in range(h) for x in range(w)])
+    return img
+
+
 class Feed:
-    """A chat built from rows: (height, kind, content, mine). `offset` scrolls it: 0 = newest at
-    the bottom, each scroll up moves everything down by `step`. OCR sees only what is on screen."""
+    """A chat built from rows: (height, kind, content, mine). Each scroll up moves everything down
+    by `step`. OCR sees only what is on screen, and the bubbles are drawn. Once scrolled, the
+    parts of a bubble are `loose` under the chat pane, as on the live app."""
     TOP, BOTTOM = 143, 888
 
-    def __init__(self, rows, step=300):
+    def __init__(self, rows, step=300, loose=True):
         self.rows, self.step, self.offset, self.clicks, self.ocr_reads = rows, step, 0, [], 0
+        self.loose = loose
 
     def _laid_out(self):
         bottom = self.BOTTOM + self.offset
-        for height, kind, content, mine in reversed(self.rows):
-            yield [308, bottom - height, 1093, bottom], kind, content, mine
+        for n, (height, kind, content, mine) in reversed(list(enumerate(self.rows))):
+            box = [755, bottom - height + 4, 1077, bottom - 4] if mine else [360, bottom - height + 4, 682, bottom - 4]
+            yield n, box, kind, content, mine
             bottom -= height
 
     def elements(self):
         els = [_ui("Pane", "StackView", PANE), _ui("Edit", "QQuickTextEdit", [320, 900, 760, 940], 0)]
-        for (l, t, r, b), kind, content, mine in self._laid_out():
+        loose = self.loose and self.offset
+        for _, (l, t, r, b), kind, content, mine in self._laid_out():
             if b < 71 or t > 959:
                 continue
-            row, mid = len(els), (t + b) / 2
-            els.append(_ui("Group", "FeedDelegate", [l, t, r, b], 0))
+            row, mid = (0 if loose else len(els)), (t + b) / 2
+            if not loose:
+                els.append(_ui("Group", "FeedDelegate", [308, t - 4, 1093, b + 4], 0))
             if kind == "notice":
                 continue
-            x = 751 if mine else 695
             if kind == "text":
-                box = [800, t + 10, 1065, b - 10] if mine else [372, t + 10, 660, b - 10]
-                els.append(_ui("Edit", "TextEditItem", box, row, content))
-                els.append(_ui("Group", "QQuickLoader", [x, mid - 13, x + 26, mid + 13], row))
-            else:
-                els.append(_ui("Group", "QQuickLoader", [x, mid - 26, x + 20, mid - 6], row))
-                els.append(_ui("Button", "RoundIconButton", [x, mid, x + 26, mid + 26], row))
+                els.append(_ui("Edit", "TextEditItem", [l + 12, t + 8, r - 12, b - 20], row, content))
+            heart, forward = (725, 691) if mine else (686, 720)
+            els.append(_ui("Group", "QQuickLoader", [heart, mid - 13, heart + 26, mid + 13], row))
+            if kind != "text":
+                els.append(_ui("Button", "RoundIconButton", [forward, mid - 13, forward + 26, mid + 13], row))
         return els
 
     def observe(self, region=None):
         self.ocr_reads += 1
         out = []
-        for (_, t, _, b), kind, content, mine in self._laid_out():
-            if kind != "file":
-                continue
-            for i, line in enumerate(content):
+        for _, (l, t, _, _), kind, content, _ in self._laid_out():
+            for i, line in enumerate(content if kind == "file" else []):
                 y = t + 8 + i * 20
                 if self.TOP <= y and y + 14 <= self.BOTTOM:
-                    out.append({"text": line, "x": (800 if mine else 400) / W, "y": y / H, "w": 200 / W, "h": 14 / H})
+                    out.append({"text": line, "x": (l + 60) / W, "y": y / H, "w": 200 / W, "h": 14 / H})
         return out
 
     def screenshot(self):
-        return Image.new("RGB", (W, H), (240, 240, 240))
+        img = Image.new("RGB", (W, H), BG)
+        for n, (l, t, r, b), kind, _, mine in self._laid_out():
+            if kind == "photo":
+                img.paste(_noise((r - l, b - t), n), (l, t))
+            elif kind != "notice":
+                img.paste(MINE if mine else THEIRS, (l, t, r, b))
+        return img
 
     def scroll(self, area, notches):
         total = sum(r[0] for r in self.rows)
@@ -110,6 +128,10 @@ JOINED = (44, "notice", "", False)
 STICKER = (200, "blank", "", False)
 
 
+def photo(mine=False, height=210):
+    return (height, "photo", "", mine)
+
+
 def test_a_pdf_is_listed_with_its_name_size_and_side(use):
     use(Feed([DATE, JOINED, text("here po"), pdf("Contract of Lease.pdf"), text("thank you po", True),
               pdf("Signed copy.pdf", True)]))
@@ -123,8 +145,13 @@ def test_a_pdf_is_listed_with_its_name_size_and_side(use):
 def test_an_attachment_nobody_can_read_is_reported_not_dropped(use):
     use(Feed([text("a"), STICKER]))
     out = viber_ui.list_messages()
-    assert out["messages"][-1]["kind"] == "attachment"
-    assert out["messages"][-1]["from_unsure"]                    # its buttons are mid-pane
+    assert out["messages"][-1]["kind"] == "attachment" and out["last_from"] == "them"
+
+
+def test_an_attachment_of_unknown_side_is_never_deleted(use, monkeypatch):
+    fake = use(Feed([text("a"), STICKER]))
+    monkeypatch.setattr(fake, "screenshot", lambda: Image.new("RGB", (W, H), BG))
+    assert viber_ui.list_messages()["messages"][-1]["from_unsure"]
     with pytest.raises(viber_ui.UIError, match="Nothing was deleted"):
         viber_ui.unsend_message(n=1)
 
@@ -141,18 +168,23 @@ def test_a_chat_of_texts_costs_no_ocr(use):
     assert fake.ocr_reads == 0
 
 
-def test_backread_keeps_every_file_once_and_in_order(use):
-    # Files cut by the screen's edge, files in a row, and a whole screen of nothing else.
+@pytest.mark.parametrize("loose", [True, False])
+@pytest.mark.parametrize("step", [170, 310, 420])
+def test_backread_keeps_every_attachment_once_and_in_order(use, loose, step):
+    # Live 2027-01-02: once scrolled, the parts of a bubble are loose, so a PDF further up was
+    # still missed; and a run of photos collapsed into fewer.
     rows = [DATE, text("first")]
     for i in range(14):
         rows.append(pdf(f"Plan for unit {chr(65 + i) * 6}.pdf", mine=i % 3 == 0))
-    rows += [text("middle"), STICKER, pdf("Last one.docx"), *(text(f"t{i}", i % 2 == 0) for i in range(12))]
-    use(Feed(rows, step=310))
+    rows += [text("middle"), *(photo() for _ in range(7)), text("after"), STICKER, pdf("Last one.docx"),
+             photo(True), photo(True, 160), *(text(f"t{i}", i % 2 == 0) for i in range(12))]
+    use(Feed(rows, step=step, loose=loose))
     out = viber_ui.backread()
-    got = [m.get("name") or m["text"] or m["kind"] for m in out["messages"]]
-    want = [r[2][0] if r[1] == "file" else r[2] or "attachment" for r in rows if r[1] != "notice"]
+    got = [(m["from"], m.get("name") or m["text"] or m["kind"]) for m in out["messages"]]
+    want = [("me" if r[3] else "them", {"file": r[2] and r[2][0], "photo": "image", "blank": "attachment"}.get(r[1], r[2]))
+            for r in rows if r[1] != "notice"]
     assert got == want and out["reached_top"] and out["gaps"] == 0
-    assert not any("cut" in m for m in out["messages"])
+    assert not any("cut" in m or "y" in m for m in out["messages"])
 
 
 def test_a_message_keeps_its_number_for_the_actions(use):
@@ -163,26 +195,109 @@ def test_a_message_keeps_its_number_for_the_actions(use):
     assert 360 < x < 695 and m["row"][1] < y < m["row"][3] and fake.clicks == []
 
 
-def test_a_wide_bubble_of_theirs_isnt_mine(use, monkeypatch):
+def _lines(*rows):
+    """OCR lines as the live app gave them: text, x, y, w, h, normalized."""
+    return [{"text": t, "x": x * W, "y": y * H, "w": w * W, "h": h * H} for t, x, y, w, h in rows]
+
+
+NARROW = [308, 71, 792, 959]                     # the chat pane with the info panel open
+
+
+def _read(els, lines, bubbles):
+    """The messages of a captured screen; `bubbles` = (rect, colour or None for a picture)."""
+    img = Image.new("RGB", (W, H), BG)
+    for (l, t, r, b), colour in bubbles:
+        img.paste(colour or _noise((r - l, b - t)), (l, t) if colour is None else (l, t, r, b))
+    msgs = viber_ui._messages([_ui("Pane", "StackView", NARROW), *els])
+    for m in msgs:
+        if m.get("row"):
+            viber_ui._identify(m, lines, img)
+    return [{**viber_ui._row(m)} for m in msgs]
+
+
+def _btn(cls, *rect, parent=0):
+    return _ui("Button" if "Button" in cls else "Group", cls, rect, parent)
+
+
+def test_live_scrolled_up_pdf_under_deleted_notices():
+    got = _read([_btn("RoundIconButton", 445, 312, 471, 338), _btn("QQuickLoader", 479, 312, 505, 338)],
+                _lines(("You deleted this message", .5740, .2720, .1203, .0124), ("Lease.pdf", .5177, .3092, .1762, .0150),
+                       ("1.3 MB", .5177, .3314, .0391, .0114), ("5:28 PM V/", .6381, .3547, .0554, .0098)),
+                [([600, 251, 776, 283], MINE), ([509, 287, 776, 363], MINE)])
+    assert got == [{"from": "me", "kind": "file", "text": "", "name": "Lease.pdf", "size": "1.3 MB"}]
+
+
+def test_live_album_is_one_message_and_its_empty_rows_are_not():
+    row = [308, 357, 792, 855]
+    els = [_ui("Group", "FeedDelegate", [308, 855, 792, 2517], 0), _ui("Group", "FeedDelegate", row, 0),
+           *(_ui("Group", "FeedDelegate", [308, 357, 792, 2019], 0) for _ in range(4)),
+           _btn("RoundIconButton", 416, 595, 442, 621, parent=2)]
+    clock = [("1:49 PM", x, y, .04, .01) for x, y in
+             ((.6362, .5243), (.4877, .6939), (.6367, .6939), (.4877, .8635), (.6362, .8635))]
+    assert _read(els, _lines(*clock), [([446, 361, 776, 855], None)]) == [
+        {"from": "me", "kind": "image", "text": "", "count": 5}]
+
+
+def test_live_videos_with_the_length_read_without_its_colon():
+    theirs = [_ui("Group", "FeedDelegate", [308, 284, 792, 562], 0), _btn("RoundIconButton", 583, 412, 609, 438, parent=1),
+              _btn("QQuickLoader", 523, 412, 549, 438, parent=1), _btn("QQuickLoader", 553, 412, 567, 438, parent=1)]
+    got = _read(theirs, _lines(("022", .3551, .3139, .0182, .0093), ("\u2022 1243 AM", .4087, .5579, .0477, .0103)),
+                [([360, 289, 519, 561], None)])
+    assert got == [{"from": "them", "kind": "video", "text": "", "length": "0:22"}]
+    ours = [_ui("Group", "FeedDelegate", [308, 507, 792, 639], 0), _btn("RoundIconButton", 506, 566, 532, 592, parent=1),
+            _btn("QQuickLoader", 540, 566, 566, 592, parent=1)]
+    got = _read(ours, _lines(("546", .5472, .5527, .0177, .0093)), [([570, 519, 776, 639], None)])
+    assert got == [{"from": "me", "kind": "video", "text": "", "length": "5:46"}]
+
+
+@pytest.mark.parametrize("words, side", [("Outgoing call", "me"), ("Missed call", "them"), ("Incoming call", "them")])
+def test_live_call_pill_says_whose_it_was(words, side):
+    got = _read([_ui("Group", "FeedDelegate", [308, 756, 792, 821], 0), _btn("RoundIconButton", 606, 781, 634, 809, parent=1)],
+                _lines((words, .4260, .8066, .0745, .0155), ("7 11:13AM", .4269, .8268, .0613, .0114)),
+                [([453, 768, 646, 821], THEIRS)])
+    assert got[0]["kind"] == "call" and got[0]["from"] == side
+
+
+def test_live_scrolled_up_photos():
+    # My Notes: a select circle stacked on the forward button, no "Remix image" button.
+    got = _read([_btn("AbstractButton", 543, 318, 563, 338), _btn("RoundIconButton", 540, 342, 566, 368)],
+                _lines(("( 1205 AM W", .6194, .4074, .0708, .0165)), [([570, 265, 776, 421], None)])
+    assert got == [{"from": "me", "kind": "image", "text": ""}]
+    # With the button and a caption: one message, not two; the buttons are at its middle.
+    got = _read([_btn("RemixImageButton", 582, 599, 685, 623), _ui("Edit", "TextEditItem", [570, 632, 772, 699], 0, "3BR unit"),
+                 _btn("RoundIconButton", 480, 495, 506, 521), _btn("QQuickLoader", 514, 495, 540, 521),
+                 _ui("Group", "FeedDelegate", [308, 940, 792, 1258], 0)], [], [])
+    assert got == [{"from": "me", "kind": "image", "text": "3BR unit"}]
+
+
+def test_live_scrolled_up_link_card_keeps_its_link():
+    got = _read([_ui("Edit", "TextEditItem", [497, 364, 764, 611], 0, "here po https://drive.google.com/x"),
+                 _btn("RoundIconButton", 421, 439, 447, 465), _btn("QQuickLoader", 455, 439, 481, 465)], [], [])
+    assert [(m["kind"], m["attachment"]) for m in got] == [("text", "link")]
+
+
+def test_a_file_name_split_by_ocr_is_put_together():
+    got = att.join_line(_lines(("Ana Cruz -", .3479, .7828, .07, .0150), ("Lease draft.docx", .435, .7830, .09, .0150),
+                               ("13.0 KB", .3488, .8056, .0418, .0109)))
+    assert [o["text"] for o in got] == ["Ana Cruz - Lease draft.docx", "13.0 KB"]
+
+
+def test_a_wide_bubble_of_theirs_isnt_mine():
     # A wide bubble in a small window puts its buttons past the middle of the pane.
-    row, buttons = [308, 400, 1093, 480], [835, 420, 861, 460]
-    assert att.looks_mine(buttons, PANE)
-    m = {"text": "", "mine": True, "view": (308, 143, 1093, 888), "row": row, "buttons": buttons,
-         "pane": PANE, "rect": row, "kind": "attachment"}
-    lines = [{"text": "Quotation.xlsx", "x": 400, "y": 410, "w": 300, "h": 14}]
-    viber_ui._identify(m, lines, Image.new("RGB", (W, H)))
-    assert m["mine"] is False and m["name"] == "Quotation.xlsx" and m["rect"][2] < 835
+    els = [_ui("Group", "FeedDelegate", [308, 400, 792, 480], 0), _btn("QQuickLoader", 700, 427, 726, 453, parent=1)]
+    got = _read(els, _lines(("Quotation.xlsx", .36, .425, .27, .0150)), [([360, 404, 696, 476], THEIRS)])
+    assert got == [{"from": "them", "kind": "file", "text": "", "name": "Quotation.xlsx"}]
 
 
 @pytest.mark.parametrize("lines, height, want", [
     (["Contract.pdf", "1.3 MB", "5:28 PM"], 76, {"kind": "file", "name": "Contract.pdf", "size": "1.3 MB"}),
     (["Floor plan . DWG", "820 KB"], 76, {"kind": "file", "name": "Floor plan.DWG", "size": "820 KB"}),
     (["README", "12 KB", "5:28 PM"], 76, {"kind": "file", "name": "README", "size": "12 KB"}),
-    (["0:34"], 250, {"kind": "video", "length": "0:34"}),
+    (["0:34"], 250, {"kind": "attachment", "seen": "0:34"}),       # not in the corner: in the picture
     (["0:07", "5:28 PM"], 60, {"kind": "voice", "length": "0:07"}),
     (["17:28"], 60, {"kind": "attachment", "seen": "17:28"}),      # maybe just the time
     (["Missed call", "219 PM"], 60, {"kind": "call", "seen": "Missed call"}),
-    (["You deleted this message", "5:28 PM"], 50, {"kind": "deleted"}),
+    (["Site plan (l).pdf"], 76, {"kind": "file", "name": "Site plan (1).pdf"}),
     (["GIF"], 200, {"kind": "gif"}),
     (["Location"], 200, {"kind": "location", "seen": "Location"}),
     (["5:28 PM"], 200, {"kind": "attachment"}),
@@ -192,23 +307,16 @@ def test_classify(lines, height, want):
     assert att.classify(lines, height) == want
 
 
-def _noise(size):
-    w, h = size
-    img = Image.new("RGB", size)
-    img.putdata([((x * 7) % 200, (y * 5) % 200, (x * y) % 200) for y in range(h) for x in range(w)])
-    return img
-
-
-def test_a_photo_without_its_remix_button_is_an_image():
+def test_picture_or_sticker():
     box = (781, 323, 1077, 571)
-    img = Image.new("RGB", (W, H), (240, 240, 240))
-    assert att.picture_kind(img, box) is None                    # an empty bubble
+    img = Image.new("RGB", (W, H), BG)
+    assert att.picture_kind(img, box, BG) is None                    # an empty bubble
     img.paste(_noise((296, 248)), (781, 323))
-    assert att.picture_kind(img, box) == "image"
-    img = Image.new("RGB", (W, H), (240, 240, 240))
-    img.paste(_noise((200, 160)), (830, 365))                    # a picture with the chat around it
-    assert att.picture_kind(img, box) == "sticker"
-    assert att.picture_kind(img, (781, -40, 1077, 200)) is None  # cut off: can't tell
+    assert att.picture_kind(img, box, BG) == "image"
+    img = Image.new("RGB", (W, H), BG)
+    img.paste(_noise((200, 160)), (830, 365))                        # a picture with the chat around it
+    assert att.picture_kind(img, box, BG) == "sticker"
+    assert att.picture_kind(img, (781, -40, 1077, 200), BG) is None  # cut off: can't tell
 
 
 def test_a_cut_reading_joins_the_whole_one_but_other_files_dont():

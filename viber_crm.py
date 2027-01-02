@@ -218,12 +218,12 @@ def snapshot(chat: dict, backread: dict, tail: int = TAIL, staff: list[str] | No
         "template": template,
         "listings_sent": listings,
         "counts": {"ours": len(mine), "theirs": len(theirs), "theirs_staff": len(others) - len(theirs),
-                   "photos": sum(m.get("kind") == "image" for m in messages)},
+                   "photos": sum(m.get("count", 1) for m in messages if m.get("kind") == "image")},
         "attachments": [{"from": "us" if ours(m) else "them",
                          **({"kind": m["attachment"]} if m.get("attachment") else {"kind": m["kind"]}),
                          **{k: _short(m[k], 80) for k in ("name", "length") if m.get(k)}}
                         for m in messages
-                        if (m.get("attachment") or m.get("kind")) not in ("text", "image", "link", "deleted", "call")
+                        if (m.get("attachment") or m.get("kind")) not in ("text", "image", "link", "call")
                         ][-ATTACHMENTS:],
         "last_from": ("us" if ours(messages[-1]) else "them") if messages else None,
         "they_replied": bool(theirs),
